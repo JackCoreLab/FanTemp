@@ -94,8 +94,8 @@ internal static class CpuReadingChecks
         row[8] = relation == 2 ? (byte)3 : node;
         row[9] = efficiency;
         if (relation == 0) row[30] = 1;
-        BitConverter.TryWriteBytes(row.AsSpan(offset), mask);
-        BitConverter.TryWriteBytes(row.AsSpan(offset + 8), group);
+        BitConverter.GetBytes(mask).CopyTo(row, offset);
+        BitConverter.GetBytes(group).CopyTo(row, offset + 8);
         return row;
     }
 
@@ -113,7 +113,7 @@ internal static class CpuReadingChecks
         ClockPoint?[] current = [new(8, 2610, 11), new(0, 3110, 11), new(1, 3710, 11), new(2, 2110, 11), new(3, 1510, 11)];
         float? Read(string source) => WindowsCpuCounters.ClockValue(hybrid, source, current, previous);
         var choices = hybrid.Available(current);
-        check(choices.SequenceEqual(["P", "E", "LP"]) && hybrid.Instances["7,3"] == 4 &&
+        check(choices.SequenceEqual(["P", "E", "LP"]) && hybrid.Instances[(7, 3)] == 4 &&
             hybrid.Groups["P"].SequenceEqual([1, 2]), "offer only groups, including SMT siblings and Intel LP E-cores");
         check(Read("") == 2600 && Read("P") == 3400 && Read("E") == 2100 && Read("LP") == 1500 && Read("missing") == null,
             "automatic speed uses _Total, group speed averages the matching logical CPU readings");
@@ -138,8 +138,8 @@ internal static class CpuReadingChecks
             .. TopologyRow(0, 3, 1), .. TopologyRow(0, 12), .. TopologyRow(0, 1, 1, group: 1),
             .. TopologyRow(1, 3, node: 0), .. TopologyRow(1, 12, node: 4), .. TopologyRow(6, 1, group: 1, node: 4)
         ], false);
-        check(nodes.Groups["E"].SequenceEqual([nodes.Instances["4,0"], nodes.Instances["4,1"]]) &&
-            nodes.Groups["P"].Contains(nodes.Instances["4,2"]), "counter ordinals span groups and restart at NUMA boundaries");
+        check(nodes.Groups["E"].SequenceEqual([nodes.Instances[(4, 0)], nodes.Instances[(4, 1)]]) &&
+            nodes.Groups["P"].Contains(nodes.Instances[(4, 2)]), "counter ordinals span groups and restart at NUMA boundaries");
     }
 
     public static void Run(Action<bool, string> check)
@@ -158,16 +158,14 @@ internal static class CpuReadingChecks
         check(current.Since(previous) == 4700 && current.Since(current) == null &&
             previous.Since(current) == null && (current with { Instance = 20 }).Since(previous) == null,
             "frequency numerator/base delta, 32-bit rollover, reset and instance change");
-        byte[] layout = Convert.FromHexString(
-            "7000000010000000010000000000000060000000200000000100000000000000" +
-            "0000000006000000000000000000000040000000150000002000000002000000" +
-            "5F0054006F00740061006C0000000000100000002100080018D2060000000000" +
-            "10000000220004000500000000000000");
+        byte[] layout = Convert.FromBase64String(
+            "cAAAABAAAAABAAAAAAAAAGAAAAAgAAAAAQAAAAAAAAAAAAAABgAAAAAAAAAAAAAAQAAAABUAAAAgAAAA" +
+            "AgAAAF8AVABvAHQAYQBsAAAAAAAQAAAAIQAIABjSBgAAAAAAEAAAACIABAAFAAAAAAAAAA==");
         var topology = new CpuClockTopology();
         var sample = new ClockPoint?[1];
         check(WindowsCpuCounters.DecodeClocks(layout, topology, sample) && sample[0] == current &&
             !WindowsCpuCounters.DecodeClocks(layout.AsSpan(0, 100), topology, sample), "read _Total only from the expected layout");
-        topology.Instances.Add("0,1", 1);
+        topology.Instances.Add((0, 1), 1);
         byte[] multi = [.. layout, .. layout.AsSpan(48)];
         multi[0] += 64;
         multi[16] += 64;

@@ -115,7 +115,7 @@ namespace FanTemp.src.SystemServices
                 {
                     foreach (var s in _target.Sensors)
                     {
-                        if (s.SensorType != SensorType.Throughput || s.Value is not float v || !float.IsFinite(v) || v < 0) continue;
+                        if (s.SensorType != SensorType.Throughput || s.Value is not float v || !Numeric.IsFinite(v) || v < 0) continue;
                         if (SensorMap.Has(s.Name, "read")) _read ??= v;
                         if (SensorMap.Has(s.Name, "write")) _write ??= v;
                     }
@@ -218,7 +218,7 @@ namespace FanTemp.src.SystemServices
                     hw.Sensors.Any(s => SensorMap.Has(s.Name, systemDrive)));
                 double score = system ? 1e9 : 0;
                 foreach (var s in hw.Sensors)
-                    if (s.SensorType == SensorType.Throughput && s.Value is float rate && float.IsFinite(rate))
+                    if (s.SensorType == SensorType.Throughput && s.Value is float rate && Numeric.IsFinite(rate))
                         score += rate;
 
                 if (score > bestScore)

@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Security;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -35,30 +34,19 @@ namespace FanTemp.src.Plugins
         
         private readonly ConcurrentDictionary<string, CacheItem> _stepCache = new();
 
-        public event Action OnSchemaChanged;
-
         public PluginExecutor()
         {
             InitializeDefaultClient();
-            
-            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         }
 
         private void InitializeDefaultClient()
         {
             lock (_httpLock)
             {
-                _http = new HttpClient(new SocketsHttpHandler
+                _http = new HttpClient(new HttpClientHandler
                 {
                     // 关键修复：允许 HttpClient 自动识别并解压 GZip 或 Deflate 数据
                     AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
-                    
-                    SslOptions = new SslClientAuthenticationOptions
-                    {
-                        RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
-                    },
-                    // [Fix] Reduce pooled connection lifetime to ensure timely DNS updates and socket release
-                    PooledConnectionLifetime = TimeSpan.FromMinutes(2),
                     // [Fix] Limit connections per server to prevent ephemeral port exhaustion
                     MaxConnectionsPerServer = 20
                 });
@@ -433,17 +421,11 @@ namespace FanTemp.src.Plugins
 
             return _proxyClients.GetOrAdd(proxy.Trim(), p => 
             {
-                var handler = new SocketsHttpHandler();
+                var handler = new HttpClientHandler();
                 handler.Proxy = new System.Net.WebProxy(p);
                 handler.UseProxy = true;
                 // 补上这一行，确保代理请求也能解压缩
                 handler.AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate;
-                handler.SslOptions = new SslClientAuthenticationOptions
-                {
-                    RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
-                };
-                // [Fix] Limit pooled connections for proxies too
-                handler.PooledConnectionLifetime = TimeSpan.FromMinutes(2);
                 handler.MaxConnectionsPerServer = 20;
                 
                 var client = new HttpClient(handler);
@@ -463,7 +445,7 @@ namespace FanTemp.src.Plugins
             if (!string.IsNullOrEmpty(uri.Query))
             {
                 var q = uri.Query.TrimStart('?');
-                foreach (var part in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+                foreach (var part in q.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     var kv = part.Split(new[] { '=' }, 2);
                     if (kv.Length == 2) 
@@ -511,7 +493,7 @@ namespace FanTemp.src.Plugins
             var client = GetClient(proxy);
             try
             {
-                var response = await client.SendAsync(request, token);
+                using var response = await client.SendAsync(request, token);
                 // Log($"[End] {url} Status:{response.StatusCode}");
 
                 // [Fix] Enforce success status code to prevent caching error pages (e.g. 404/500 HTML)
@@ -520,7 +502,8 @@ namespace FanTemp.src.Plugins
                 // [Optimization] HEAD request optimization
                 if (method == HttpMethod.Head) return "";
 
-                byte[] bytes = await response.Content.ReadAsByteArrayAsync(token);
+                token.ThrowIfCancellationRequested();
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync();
                 
                 if (encoding?.ToLower() == "gbk")
                 {

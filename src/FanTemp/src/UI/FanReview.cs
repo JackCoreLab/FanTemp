@@ -82,7 +82,7 @@ internal sealed class FanReview : UserControl
             if (!string.IsNullOrWhiteSpace(channel.Name) && channel.Name != name && channel.Name != device?.Name)
                 name += $"  ·  {channel.Name}";
             var labels = new List<Label> { TextLine(name, _bold, UIColors.TextMain) };
-            if (device != null) labels.Add(TextLine(FanLabels.DeviceGroup(device), _small, UIColors.TextSub));
+            if (device != null) labels.Add(TextLine(FanLabels.DeviceGroup(device, snapshot), _small, UIColors.TextSub));
             Cell(0, UIColors.CardBg, false, labels.ToArray());
         }
 
@@ -103,9 +103,9 @@ internal sealed class FanReview : UserControl
                 {
                     var source = snapshot.Temperatures.First(t => t.Id == rule.SensorId);
                     string sensor = FanLabels.Port(source.Name);
-                    string model = FanLabels.TemperatureGroup(FanLabels.Model(source.Name), snapshot);
+                    string model = FanLabels.TemperatureGroup(source, snapshot);
                     details.Add(TextLine(T("FollowTemp").Replace("{0}", sensor), _body, UIColors.TextMain));
-                    if (model.Length != 0 && model != FanLabels.DeviceGroup(device))
+                    if (model.Length != 0 && model != FanLabels.DeviceGroup(device, snapshot))
                         details.Add(TextLine(model, _small, UIColors.TextSub));
                 }
                 if (channel.Rules.Count > 1) details.Add(TextLine(T("Highest"), _small, UIColors.TextSub));

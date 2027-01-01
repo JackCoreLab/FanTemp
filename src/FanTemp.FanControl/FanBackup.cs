@@ -46,9 +46,15 @@ public static class FanBackup
         long length = file.Length;
         if (length is <= 0 or > MaxBytes) throw new InvalidDataException("Invalid .tfc file size.");
         var bytes = new byte[(int)length];
-        file.ReadExactly(bytes);
+        for (int offset = 0; offset < bytes.Length;)
+        {
+            int read = file.Read(bytes, offset, bytes.Length - offset);
+            if (read == 0) throw new EndOfStreamException();
+            offset += read;
+        }
         ReadOnlySpan<byte> json = bytes;
-        if (json.StartsWith(Encoding.UTF8.Preamble)) json = json[Encoding.UTF8.Preamble.Length..];
+        var bom = Encoding.UTF8.GetPreamble();
+        if (json.StartsWith(bom)) json = json.Slice(bom.Length);
 
         var data = JsonSerializer.Deserialize<Document>(json, Format);
         // Accept pre-rename v1 backups as disabled drafts. New files only use FanTemp.
@@ -76,10 +82,11 @@ public static class FanBackup
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 ownsTemp = true;
-                file.Write(bytes);
+                file.Write(bytes, 0, bytes.Length);
                 file.Flush(flushToDisk: true);
             }
-            File.Move(temp, target, overwrite: true);
+            if (File.Exists(target)) File.Replace(temp, target, null);
+            else File.Move(temp, target);
             ownsTemp = false;
         }
         finally
@@ -92,7 +99,7 @@ public static class FanBackup
     {
         string fullPath = Path.GetFullPath(path);
         if (!string.Equals(Path.GetExtension(fullPath), ".tfc", StringComparison.OrdinalIgnoreCase) ||
-            Path.GetFileName(fullPath).Contains(':'))
+            Path.GetFileName(fullPath).IndexOf(':') >= 0)
             throw new InvalidDataException("Expected a .tfc file.");
         return fullPath;
     }

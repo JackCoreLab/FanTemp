@@ -99,7 +99,7 @@ internal sealed class GpuTelemetry : IDisposable
         static (float? Percent, float TotalGB)? Pair((ISensor? Used, ISensor? Total) pair)
         {
             // LHM SmallData reports MiB. Never mix allocations from different memory pools.
-            if (pair.Total?.Value is not float total || !float.IsFinite(total) || total <= 0 ||
+            if (pair.Total?.Value is not float total || !Numeric.IsFinite(total) || total <= 0 ||
                 pair.Used?.Value is not float used || !(used >= 0 && used <= total)) return null;
             return (used / total * 100f, total / 1024f);
         }

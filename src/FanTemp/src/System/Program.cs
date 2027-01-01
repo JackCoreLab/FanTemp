@@ -22,8 +22,7 @@ namespace FanTemp
 
             try
             {
-                // [修正] 使用 Process 获取真实路径，解决单文件发布路径为空的问题
-                string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+                string exePath = Application.ExecutablePath;
 
                 if (string.IsNullOrEmpty(exePath))
                 {
@@ -53,12 +52,8 @@ namespace FanTemp
 
                 _mutex = new Mutex(true, mutexName, out createNew);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                // 记录一下异常（可选），方便调试为什么会创建失败
-                // LogCrash(ex, "Mutex_Creation_Failed"); 
-                
-                // 回退策略
                 mutexName = "Global\\FanTemp_SingleInstance_Mutex_UniqueKey";
                 _mutex = new Mutex(true, mutexName, out createNew);
             }
@@ -83,7 +78,8 @@ namespace FanTemp
             // =================================================================
             try
             {
-                ApplicationConfiguration.Initialize();
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new MainForm());
             }
             finally

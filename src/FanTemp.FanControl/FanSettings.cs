@@ -36,7 +36,7 @@ public sealed class FanSettings
             foreach (var channel in profile.Channels)
             {
                 if (channel is null || string.IsNullOrWhiteSpace(channel.Id) ||
-                    !seen.Add(channel.Id) || !Enum.IsDefined(channel.Mode) ||
+                    !seen.Add(channel.Id) || !Enum.IsDefined(typeof(FanMode), channel.Mode) ||
                     channel.FixedPercent is < 0 or > 100 || channel.Rules is null ||
                     (channel.Mode == FanMode.Curve && channel.Rules.Count == 0))
                     return false;
@@ -123,7 +123,7 @@ public sealed class FanRule
 
     public void SetPoint(int index, int percent)
     {
-        int value = (int)Math.Round(Math.Clamp(percent, 0, 100) / (double)Unit) * Unit;
+        int value = (int)Math.Round(Math.Min(100, Math.Max(0, percent)) / (double)Unit) * Unit;
         Values[index] = value;
         for (int i = index - 1; i >= 0 && Values[i] > value; i--) Values[i] = value;
         for (int i = index + 1; i < Values.Count && Values[i] < value; i++) Values[i] = value;

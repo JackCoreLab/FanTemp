@@ -1,5 +1,4 @@
 using System.Diagnostics.Eventing.Reader;
-using System.Runtime.InteropServices;
 using System.Security;
 
 namespace FanTemp.src.SystemServices.InfoService;
@@ -8,10 +7,7 @@ namespace FanTemp.src.SystemServices.InfoService;
 // Fast Startups. Subtract the portion before the latest power-on exactly once.
 internal static class SystemUptime
 {
-    [DllImport("kernel32.dll")]
-    private static extern ulong GetTickCount64();
-
-    internal static TimeSpan Elapsed() => TimeSpan.FromMilliseconds((long)GetTickCount64());
+    internal static TimeSpan Elapsed() => TimeSpan.FromMilliseconds(SystemClock.GetTickCount64());
 
     // System log, newest first. Kernel-Boot 27 has a typed BootType field
     // in every supported version, independent of the Windows display language.

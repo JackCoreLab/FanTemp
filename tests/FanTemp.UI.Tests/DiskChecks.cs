@@ -5,7 +5,7 @@ using LibreHardwareMonitor.Hardware;
 using FanTemp;
 using FanTemp.src.SystemServices;
 
-internal static class DiskChecks
+public static class DiskChecks
 {
     public class Probe : DispatchProxy
     {

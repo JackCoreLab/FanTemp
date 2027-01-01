@@ -125,7 +125,12 @@ namespace FanTemp
         
         // ====== 记录与报警 ======
         // Only explicit overrides travel with the portable configuration.
-        public Dictionary<string, float> ManualCalibration { get; set => field = value ?? new(); } = new();
+        private Dictionary<string, float> _manualCalibration = new();
+        public Dictionary<string, float> ManualCalibration
+        {
+            get => _manualCalibration;
+            set => _manualCalibration = value ?? new();
+        }
         internal CalibrationReadings DetectedLimits { get; set; } = CalibrationReadings.Empty;
         
         // ★★★ [新增] FPS 固定最大值 (用于进度条上限，推荐 144) ★★★

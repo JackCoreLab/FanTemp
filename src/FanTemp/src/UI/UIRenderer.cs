@@ -60,7 +60,7 @@ namespace FanTemp
             int padding = t.Layout.Padding;
             int gap = Math.Max(1, (int)(4 * t.Layout.LayoutScale));
             int height = t.FontTitle.Height + gap;
-            int size = Math.Clamp((int)Math.Round(16 * t.Layout.LayoutScale), 1, t.FontTitle.Height);
+            int size = Numeric.Clamp((int)Math.Round(16 * t.Layout.LayoutScale), 1, t.FontTitle.Height);
             int textLeft = padding + size + gap;
             var titleRect = new Rectangle(textLeft, padding, t.Layout.Width - padding - textLeft, height);
             if (titleRect.Width <= 0) return;

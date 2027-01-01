@@ -25,9 +25,6 @@ namespace FanTemp.src.SystemServices
         // ★★★ [优化 1] 移除了全系统传感器指纹相关字段 ★★★
         private readonly object _lock = new object();
         
-        // ★★★ [新增] 配置引用 ★★★
-        private Settings _cfg;
-
         private long _nextGpuCheck;
         private long _nextSensorCheck;
         private ISensor[] _gpuSensors = [];
@@ -41,8 +38,8 @@ namespace FanTemp.src.SystemServices
             }
 
             // 启动时独显可能比核显晚出现。只检查 LHM 已列出的设备，无需重新打开硬件。
-            if (Environment.TickCount64 < _nextGpuCheck) return false;
-            _nextGpuCheck = Environment.TickCount64 + 5000;
+            if (SystemClock.GetTickCount64() < _nextGpuCheck) return false;
+            _nextGpuCheck = SystemClock.GetTickCount64() + 5000;
             var gpu = HardwareScanner.SelectGpu(computer, cfg.PreferredGpu ?? "");
             if (ReferenceEquals(gpu, CachedGpu)) return false;
             SetGpu(gpu);
@@ -66,10 +63,10 @@ namespace FanTemp.src.SystemServices
         // 首次 Update 后立即检查，后续低频比较传感器引用。0% 是有效负载，不触发重扫。
         internal bool RefreshGpuSensors(IHardware gpu)
         {
-            if (!ReferenceEquals(gpu, CachedGpu) || Environment.TickCount64 < _nextSensorCheck) return false;
+            if (!ReferenceEquals(gpu, CachedGpu) || SystemClock.GetTickCount64() < _nextSensorCheck) return false;
             lock (_lock)
             {
-                _nextSensorCheck = Environment.TickCount64 + 3000;
+                _nextSensorCheck = SystemClock.GetTickCount64() + 3000;
                 var sensors = gpu.Sensors;
                 if (_gpuSensors.SequenceEqual(sensors, ReferenceEqualityComparer.Instance)) return false;
                 MapGpuSensors(sensors);
@@ -138,7 +135,6 @@ namespace FanTemp.src.SystemServices
         // =======================================================================
         public void Rebuild(Computer computer, Settings cfg) // ★ 签名修改
         {
-            _cfg = cfg;
             // 1. 准备临时容器 (线程安全)
             var newMap = new Dictionary<string, ISensor>(StringComparer.OrdinalIgnoreCase); // 使用忽略大小写的比较器，减少字符串重复
             var voltages = new CpuVoltage();
@@ -157,22 +153,13 @@ namespace FanTemp.src.SystemServices
                 if (HardwareScanner.IsGpuHardware(hw)) return;
                 if (hw.HardwareType == HardwareType.Cpu) voltages.TrackCpu(hw);
 
-                // ★★★ [新增] 收集主板/SuperIO 传感器 ★★★
-                if (hw.HardwareType == HardwareType.Motherboard || hw.HardwareType == HardwareType.SuperIO)
-                {
-                    foreach (var s in hw.Sensors)
-                    {
-                        // 风扇数据由后续 ScanAndMapFans 全局扫描，这里只收集温度备用
-                        if (s.SensorType == SensorType.Temperature) candidatesMoboTemps.Add(s);
-                    }
-                }
-
-                // --- 普通传感器映射 ---
+                bool isBoard = hw.HardwareType is HardwareType.Motherboard or HardwareType.SuperIO;
                 foreach (var s in hw.Sensors)
                 {
+                    if (isBoard && s.SensorType == SensorType.Temperature) candidatesMoboTemps.Add(s);
                     if (s.SensorType == SensorType.Voltage) voltages.Add(hw.HardwareType, hw.Name, s);
                     string? key = SensorMatcher.Match(hw, s);
-                    if (!string.IsNullOrEmpty(key)) newMap.TryAdd(key, s);
+                    if (key is { Length: > 0 }) newMap.TryAdd(key, s);
                 }
 
                 foreach (var sub in hw.SubHardware) RegisterTo(sub);
@@ -191,7 +178,7 @@ namespace FanTemp.src.SystemServices
                 
                 Voltages = voltages;
                 SetGpu(selectedGpu);
-                _nextGpuCheck = Environment.TickCount64 + 5000;
+                _nextGpuCheck = SystemClock.GetTickCount64() + 5000;
                 
                 _lastMapBuild = DateTime.Now;
                 // ★★★ [优化 3] 指纹记录已移除 ★★★

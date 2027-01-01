@@ -4,6 +4,7 @@ using FanTemp.src.Core;
 using FanTemp.src.Core.Actions;
 using FanTemp.src.SystemServices;
 using FanTemp.src.UI.Controls;
+using LibreHardwareMonitor.Hardware;
 using static FanTemp.src.UI.FanLabels;
 
 namespace FanTemp.src.UI.SettingsPage;
@@ -13,7 +14,7 @@ internal sealed partial class FanPage
     private static FanRule NewRule(string id, int minimum = 0, int maximum = 100) => new()
     {
         SensorId = id,
-        Values = Enumerable.Range(0, 21).Select(i => Math.Clamp(Math.Clamp((i - 6) * 5 + 35, 35, 100), minimum, maximum)).ToList()
+        Values = Enumerable.Range(0, 21).Select(i => Numeric.Clamp(Numeric.Clamp((i - 6) * 5 + 35, 35, 100), minimum, maximum)).ToList()
     };
 
     private void Back()
@@ -47,10 +48,10 @@ internal sealed partial class FanPage
             else Profile.Channels[idx] = channel;
         }
 
-        if (device != null) Caption(Row(28), DeviceGroup(device), 0, WidthUnits, true).ForeColor = Accent;
+        if (device != null) Caption(Row(28), DeviceGroup(device, _snapshot), 0, WidthUnits, true).ForeColor = Accent;
         var nameRow = Row(35);
         Caption(nameRow, T("Name"), 0, 64);
-        var name = Place(nameRow, new TextBox { Text = channel.Name, PlaceholderText = port,
+            var name = Place(nameRow, new CueTextBox { Text = channel.Name, PlaceholderText = port,
             AccessibleName = T("Name"), MaxLength = 100 }, 66, 300, 24);
         name.TextChanged += (_, _) => { channel.Name = name.Text.Trim(); Commit(); };
         if (device != null)
@@ -66,7 +67,7 @@ internal sealed partial class FanPage
                 Button(identification, T("CaseFan"), 262, 90, () => name.Text = T("CaseFan"));
                 Button(identification, T("Pump"), 358, 70, () => name.Text = T("Pump"));
             }
-            SpeedLabel(identification, channel.Id, 435, 150);
+            SpeedLabels(identification, channel.Id, 435, 52);
         }
         else
         {
@@ -74,7 +75,7 @@ internal sealed partial class FanPage
             var bind = Row(38);
             var available = _snapshot.Devices.Where(d => !Profile.Channels.Any(c => c.Id == d.Id)).ToList();
             int selection = -1;
-            Choice(bind, T("Channel"), available.Select(FanLabels.Channel).ToArray(), -1, 0, 432, i => selection = i);
+            Choice(bind, T("Channel"), available.Select(d => FanLabels.Channel(d, _snapshot)).ToArray(), -1, 0, 432, i => selection = i);
             Button(bind, T("Bind"), 442, 150, () =>
             {
                 if (selection < 0 || Profile.Channels.Any(c => c.Id == available[selection].Id)) return;
@@ -86,13 +87,21 @@ internal sealed partial class FanPage
         }
 
         var modes = Row(33);
-        foreach (var mode in Enum.GetValues<FanMode>())
+        foreach (FanMode mode in Enum.GetValues(typeof(FanMode)))
         {
             Button(modes, T(mode.ToString()), (int)mode * 200, 192, () =>
             {
                 if (mode == channel.Mode) return;
                 EndTest();
                 channel.Mode = mode;
+                // Resolve once into the draft. Refreshes and display changes must never rebind a curve.
+                if (mode == FanMode.Curve && channel.Rules.Count == 0 && device != null &&
+                    RecommendedSource(device) is { } source)
+                {
+                    channel.Rules.Add(NewRule(source.Id, device.Minimum, device.Maximum));
+                    _ruleIndex = 0;
+                    _history.Clear();
+                }
                 if (mode != FanMode.Curve || channel.Rules.Count != 0) Commit();
                 Rebuild();
             }, mode == channel.Mode);
@@ -118,7 +127,7 @@ internal sealed partial class FanPage
                 if (Runtime == null || device == null) return;
                 if (Runtime.IsTesting) { EndTest(); return; }
                 int value = channel.FixedPercent;
-                if (!Ask(this, $"{FanLabels.Channel(device)}   ·   {value}%\n\n{T("TestWarn")}")) return;
+                if (!Ask(this, $"{FanLabels.Channel(device, _snapshot)}   ·   {value}%\n\n{T("TestWarn")}")) return;
                 Runtime.Test(device.Id, value);
                 _testing = true;
             });
@@ -135,11 +144,18 @@ internal sealed partial class FanPage
         }
 
         var sources = Row(35);
-        var availableSources = _snapshot.Temperatures.Where(t => channel.Rules.All(r => r.SensorId != t.Id)).ToList();
-        string LabelFor(FanRule rule) => (_snapshot.Temperatures.Any(t => t.Id == rule.SensorId) ? "" : T("Missing") + " · ") + SensorName(rule.SensorId);
+        IEnumerable<FanTemperature> Available() => _snapshot.Temperatures.Where(t => channel.Rules.All(r => r.SensorId != t.Id));
+        bool canPick = Available().Any();
+        string LabelFor(FanRule rule)
+        {
+            var source = _snapshot.Temperatures.FirstOrDefault(t => t.Id == rule.SensorId);
+            if (source == null) return T("Missing") + " · " + SensorName(rule.SensorId);
+            if (Plan.SensorNames.TryGetValue(source.Id, out var alias)) return alias;
+            return source.Kind == HardwareType.Cpu || IsGpu(source.Kind) ? SourceTitle(source) : SensorName(rule.SensorId);
+        }
         void Pick(bool rebind)
         {
-            var menu = TemperatureMenu(availableSources, source =>
+            var menu = TemperatureMenu(Available(), source =>
             {
                 if (rebind) channel.Rules[_ruleIndex].SensorId = source.Id;
                 else
@@ -158,16 +174,16 @@ internal sealed partial class FanPage
         Caption(sources, T("Sensor"), 0, 92);
         if (channel.Rules.Count == 0)
         {
-            Button(sources, "+  " + T("AddSource"), 96, 180, () => Pick(false), true).Enabled = availableSources.Count != 0;
-            Caption(Row(52, true), availableSources.Count == 0 ? T("SourceMissing") : T("Highest"), 12, 565);
+            Button(sources, "+  " + T("AddSource"), 96, 180, () => Pick(false), true).Enabled = canPick;
+            Caption(Row(52, true), canPick ? T("Highest") : T("SourceMissing"), 12, 565);
             return;
         }
-        _ruleIndex = Math.Clamp(_ruleIndex, 0, channel.Rules.Count - 1);
+        _ruleIndex = Numeric.Clamp(_ruleIndex, 0, channel.Rules.Count - 1);
         var current = channel.Rules[_ruleIndex];
         Choice(sources, T("Sensor"), channel.Rules.Select(LabelFor).ToArray(), _ruleIndex, 93, 235,
             i => { _ruleIndex = i; _history.Clear(); Rebuild(); });
-        Button(sources, "+ " + T("Add"), 335, 78, () => Pick(false)).Enabled = availableSources.Count != 0;
-        Button(sources, T("Bind"), 420, 83, () => Pick(true)).Enabled = availableSources.Count != 0;
+        Button(sources, "+ " + T("Add"), 335, 78, () => Pick(false)).Enabled = canPick;
+        Button(sources, T("Bind"), 420, 83, () => Pick(true)).Enabled = canPick;
         Button(sources, T("Remove"), 510, 82, () =>
         {
             channel.Rules.Remove(current);
@@ -178,25 +194,76 @@ internal sealed partial class FanPage
         Curve(current, channel);
     }
 
+    private static bool IsGpu(HardwareType? kind) =>
+        kind is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel;
+
+    private string SourceTitle(FanTemperature source)
+    {
+        string label = source.IsDefault
+            ? LanguageManager.T(source.Kind == HardwareType.Cpu ? "Items.CPU.Temp" : "Items.GPU.Temp")
+            : Port(source.Name);
+        string model = TemperatureGroup(source, _snapshot);
+        return model.Length == 0 ? label : $"{label} · {model}";
+    }
+
+    private IEnumerable<FanTemperature> SuggestedSources(IEnumerable<FanTemperature> sources)
+    {
+        foreach (var group in sources.Where(t => !string.IsNullOrEmpty(t.DeviceId) &&
+                     (t.Kind == HardwareType.Cpu || IsGpu(t.Kind))).GroupBy(t => (t.Kind, t.DeviceId)))
+        {
+            bool cpu = group.Key.Kind == HardwareType.Cpu;
+            string preference = cpu ? Config.PreferredCpuTemp : Config.PreferredGpuTemp;
+            // A display preference belongs to one device. Never substitute a core for a computed maximum.
+            bool manual = !string.IsNullOrEmpty(preference) &&
+                (cpu || preference.StartsWith(group.Key.DeviceId + "/", StringComparison.Ordinal));
+            var choices = group.Where(t => manual ? t.Id == "LHM/Temp" + preference : t.IsDefault).Take(2).ToArray();
+            if (choices.Length == 1 && SensorTemperature.IsValid(choices[0].Value)) yield return choices[0];
+        }
+    }
+
+    internal FanTemperature? RecommendedSource(FanDevice device)
+    {
+        var choices = SuggestedSources(_snapshot.Temperatures);
+        if (IsGpu(device.Kind))
+            return choices.FirstOrDefault(t => t.Kind == device.Kind && t.DeviceId == device.DeviceId);
+        if (RoleKey(device) != "CpuFan" && HeaderName(device) is not ("CPUPUMP" or "AIOPUMP" or "CPUWATERPUMP"))
+            return null;
+        // A CPU_FAN label doesn't identify a socket, even if only one CPU is reporting.
+        if (_snapshot.Temperatures.Where(t => t.Kind == HardwareType.Cpu)
+            .Select(t => t.DeviceId).Distinct().Skip(1).Any()) return null;
+        return choices.FirstOrDefault(t => t.Kind == HardwareType.Cpu);
+    }
+
     internal ContextMenuStrip TemperatureMenu(IEnumerable<FanTemperature> sources, Action<FanTemperature> select)
     {
         var menu = new ContextMenuStrip();
-        foreach (var group in sources.GroupBy(t => Model(t.Name)))
+        var available = sources.ToList();
+        var suggested = SuggestedSources(available).OrderBy(t => t.Kind != HardwareType.Cpu).ToList();
+        void Add(ToolStripItemCollection items, string name, FanTemperature source)
         {
-            var items = menu.Items;
+            string value = source.Value is double v ? $"    {v:0.#} °C" : "";
+            items.Add(name.Replace("&", "&&") + value, null, (_, _) => select(source)).ToolTipText = source.Id;
+        }
+        foreach (var source in suggested)
+            Add(menu.Items, SourceTitle(source), source);
+        var root = menu.Items;
+        if (suggested.Count > 0 && suggested.Count < available.Count)
+        {
+            var custom = new ToolStripMenuItem(T("Custom"));
+            menu.Items.Add(custom);
+            root = custom.DropDownItems;
+        }
+        foreach (var group in available.Except(suggested).GroupBy(t => TemperatureGroup(t, _snapshot)))
+        {
+            var items = root;
             if (group.Key.Length > 0)
             {
-                string title = TemperatureGroup(group.Key, _snapshot);
-                var hardware = new ToolStripMenuItem(title.Replace("&", "&&"));
+                var hardware = new ToolStripMenuItem(group.Key.Replace("&", "&&"));
                 items.Add(hardware);
                 items = hardware.DropDownItems;
             }
             foreach (var source in group)
-            {
-                string name = Plan.SensorNames.GetValueOrDefault(source.Id) ?? Port(source.Name);
-                string value = source.Value is double v ? $"    {v:0.#} °C" : "";
-                items.Add(name.Replace("&", "&&") + value, null, (_, _) => select(source)).ToolTipText = source.Id;
-            }
+                Add(items, Plan.SensorNames.GetValueOrDefault(source.Id) ?? Port(source.Name), source);
         }
         return menu;
     }
@@ -207,7 +274,7 @@ internal sealed partial class FanPage
         var output = Caption(row, "", 12, 566);
         _live.Add(() =>
         {
-            var sourceValues = _snapshot.Temperatures.Where(t => t.Value is > 0)
+            var sourceValues = _snapshot.Temperatures.Where(t => SensorTemperature.IsValid(t.Value))
                 .ToDictionary(t => t.Id, t => t.Value!.Value);
             var result = _preview.Evaluate(channel, sourceValues);
             var device = _snapshot.Devices.FirstOrDefault(d => d.Id == channel.Id);
@@ -216,9 +283,8 @@ internal sealed partial class FanPage
                 result.MissingInput ? T("SourceMissing") : outside ? T("Invalid") : null);
             output.ForeColor = issue == null ? Accent : Warning;
             string target = result.Percent is int value ? value + "%" : T("Hardware");
-            string sent = device?.Percent != null ? "   ·   " + OutputReadings(device, "   ·   ") : "";
             string source = result.SensorId is string id ? "   ·   " + SensorName(id) : "";
-            output.Text = issue ?? $"{T("Preview")}  {target}{sent}{source}";
+            output.Text = issue ?? $"{T("Preview")}  {target}{source}";
         });
     }
 
@@ -280,7 +346,7 @@ internal sealed partial class FanPage
         {
             Remember(); rule.ChangeUnit(units[i]); Rebuild();
         });
-        var undo = Button(points, T("Undo"), 507, 85, () => { if (_history.TryPop(out var old)) Replace(old); });
+        var undo = Button(points, T("Undo"), 507, 85, () => { if (_history.Count > 0) Replace(_history.Pop()); });
         void Sync()
         {
             updating = true;
@@ -343,7 +409,7 @@ internal sealed partial class FanPage
             {
                 var alias = Row(36);
                 Caption(alias, T("Sensor") + " · " + T("Name"), 0, 196);
-                var input = Place(alias, new TextBox { Text = Plan.SensorNames.GetValueOrDefault(rule.SensorId, ""),
+                var input = Place(alias, new CueTextBox { Text = Plan.SensorNames.GetValueOrDefault(rule.SensorId, ""),
                     MaxLength = 100, PlaceholderText = SensorName(rule.SensorId), AccessibleName = T("Sensor") }, 200, 390, 24);
                 input.TextChanged += (_, _) =>
                 {

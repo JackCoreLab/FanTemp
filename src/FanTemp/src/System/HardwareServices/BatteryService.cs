@@ -9,7 +9,7 @@ namespace FanTemp.src.SystemServices
         public static float? GetBatteryValue(string key, Dictionary<string, ISensor> sensorCache)
         {
             if (!sensorCache.TryGetValue(key, out var sensor) ||
-                sensor.Value is not float value || !float.IsFinite(value)) return null;
+                sensor.Value is not float value || !Numeric.IsFinite(value)) return null;
 
             // LHM reports the magnitude and updates the sensor name with the actual direction.
             // A plugged-in laptop can still be discharging.

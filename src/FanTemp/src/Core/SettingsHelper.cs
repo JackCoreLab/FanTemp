@@ -140,7 +140,7 @@ namespace FanTemp
                 catch { }
             }
 
-            File.Move(_tempPath, FilePath, true);
+            PortablePaths.CommitFile(_tempPath, FilePath);
         }
 
         private static void CleanupTempFile()
@@ -461,7 +461,11 @@ namespace FanTemp
 
         public static bool IsAnyEnabled(this Settings settings, string keyPrefix)
         {
-            return settings.MonitorItems.Any(x => x.Key.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase) && (x.VisibleInPanel || x.VisibleInTaskbar));
+            foreach (var item in settings.MonitorItems)
+                if ((item.VisibleInPanel || item.VisibleInTaskbar) &&
+                    item.Key.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
     }
 }

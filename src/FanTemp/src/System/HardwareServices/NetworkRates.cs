@@ -74,7 +74,7 @@ internal sealed class NetworkRates
     {
         // Match both identity and interval before subtraction. A newly connected
         // device contributes no historic traffic. An inaccessible table never advances time.
-        double seconds = Stopwatch.GetElapsedTime(_last, now).TotalSeconds;
+        double seconds = (now - _last) / (double)Stopwatch.Frequency;
         long up = 0, down = 0;
         bool comparable = false;
         if (seconds is > 0 and <= 35)

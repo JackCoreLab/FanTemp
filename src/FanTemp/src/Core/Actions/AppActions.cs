@@ -98,7 +98,7 @@ namespace FanTemp.src.Core.Actions
 
             // 透明度
             if (Math.Abs(form.Opacity - cfg.Opacity) > 0.01)
-                form.Opacity = Math.Clamp(cfg.Opacity, 0.1, 1.0);
+                form.Opacity = Numeric.Clamp(cfg.Opacity, 0.1, 1.0);
 
             // 5. 刷新菜单 (确保透明度、置顶等勾选状态同步更新)
             form.RebuildMenus();

@@ -34,13 +34,13 @@ internal sealed class CpuVoltage
         ReadOnlySpan<char> name = sensor.Name.AsSpan().Trim();
         // AMD exposes "Core #n VID". Intel uses the same names as its clock
         // channels, with voltage index zero reserved for the unpinned reading.
-        if (name.EndsWith(" VID", StringComparison.OrdinalIgnoreCase))
+        if (name.EndsWith(" VID".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             name = name[..^4];
-            if (!name.Contains('#')) return false;
+            if (name.IndexOf('#') < 0) return false;
         }
         else if (!intel || sensor.Index == 0) return false;
-        if (name.StartsWith("CPU ", StringComparison.OrdinalIgnoreCase)) name = name[4..];
+        if (name.StartsWith("CPU ".AsSpan(), StringComparison.OrdinalIgnoreCase)) name = name[4..];
         return ComponentProcessor.IsCore(name);
     }
 
@@ -101,7 +101,7 @@ internal sealed class CpuVoltage
         {
             if (selected != Source.None && selected != kind) continue;
             if (best != Source.None && best <= kind) continue;
-            if (sensor.Value is not float v || !float.IsFinite(v) || v <= 0) continue;
+            if (sensor.Value is not float v || !Numeric.IsFinite(v) || v <= 0) continue;
             if (kind == Source.Vid && (v is < 0.1f or > 2f)) continue;
             (best, value) = (kind, v);
         }

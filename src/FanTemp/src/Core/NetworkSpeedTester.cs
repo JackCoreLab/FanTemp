@@ -6,27 +6,28 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Net.Security; // ★★★ 新增：解决 SslClientAuthenticationOptions 引用 ★★★
 
 namespace FanTemp
 {
     public static class NetworkSpeedTester
     {
         // 增加 HttpClient 实例的连接池，避免频繁创建连接
-        private static readonly HttpClient http = new HttpClient(new SocketsHttpHandler
+        private static readonly HttpClient http = new HttpClient(new HttpClientHandler
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5), // 连接重用
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
-            MaxConnectionsPerServer = 32, // 增加到服务器的最大连接数
-            // ★★★ 修复：正确设置忽略 SSL 证书错误 (解决 CS0117 错误) ★★★
-            SslOptions = new SslClientAuthenticationOptions
-            {
-                RemoteCertificateValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
-            }
+            MaxConnectionsPerServer = 32
         })
         {
             Timeout = TimeSpan.FromSeconds(25) // 增加全局超时时间，为下载预留更多时间
         };
+
+        private static async Task FinishWorkersAsync(List<Task> workers, Task manager)
+        {
+            workers.Add(manager);
+            var all = Task.WhenAll(workers);
+            if (await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(5))) != all)
+                throw new TimeoutException();
+            await all;
+        }
 
         private static readonly Random _rng = new Random();
         private static string Rand() { lock (_rng) return _rng.NextDouble().ToString("0.0000000000"); }
@@ -283,9 +284,7 @@ namespace FanTemp
             // 优化点3：增加 Task.WhenAll 的等待时限，避免卡死在收尾阶段
             try
             {
-                // WaitAsync 需要 .NET 6 或更高版本，如果版本低于此，请替换为 Task.WhenAll + CancellationTokenSource
-                await Task.WhenAll(worker.Concat(new[] { managerTask }))
-                          .WaitAsync(TimeSpan.FromSeconds(5)); // 最多等待 5 秒清理
+                await FinishWorkersAsync(worker, managerTask);
             }
             catch (TimeoutException)
             {
@@ -376,7 +375,7 @@ namespace FanTemp
                             double speedMbps = (now * 8.0 / 1_000_000) / Math.Max(sw.Elapsed.TotalSeconds, 0.1);
                             progress?.Invoke(speedMbps);
                         }
-                        catch (TaskCanceledException ex) when (uploadTimeoutCts.IsCancellationRequested)
+                        catch (TaskCanceledException) when (uploadTimeoutCts.IsCancellationRequested)
                         {
                             // 如果是内部超时导致的取消，记录并继续
                             Log($"Upload request timed out for worker: {url}");
@@ -406,8 +405,7 @@ namespace FanTemp
             // 优化点3：增加 Task.WhenAll 的等待时限
             try
             {
-                await Task.WhenAll(worker.Concat(new[] { managerTask }))
-                          .WaitAsync(TimeSpan.FromSeconds(5)); // 最多等待 5 秒清理
+                await FinishWorkersAsync(worker, managerTask);
             }
             catch (TimeoutException)
             {

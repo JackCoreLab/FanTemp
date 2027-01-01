@@ -44,7 +44,9 @@ internal static class FanActions
                 targets.Add(new { source.Id, source.Name });
             }
         }
-        return targets.Count == 0 ? null : SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { plan, targets }));
+        if (targets.Count == 0) return null;
+        using var sha = SHA256.Create();
+        return sha.ComputeHash(JsonSerializer.SerializeToUtf8Bytes(new { plan, targets }));
     }
 
     internal static bool Confirm(IWin32Window owner, Settings draft, Func<FanSnapshot, byte[], bool> review)
@@ -79,9 +81,19 @@ internal static class FanActions
         try
         {
             var saved = ProtectedData.Unprotect(Convert.FromBase64String(cfg.FanBinding), null, DataProtectionScope.CurrentUser);
-            return CryptographicOperations.FixedTimeEquals(expected, saved);
+            return SameBinding(expected, saved);
         }
         catch (Exception ex) when (ex is FormatException or CryptographicException) { return false; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining |
+        System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)]
+    private static bool SameBinding(byte[] expected, byte[] saved)
+    {
+        if (expected.Length != saved.Length) return false;
+        int difference = 0;
+        for (int i = 0; i < expected.Length; i++) difference |= expected[i] ^ saved[i];
+        return difference == 0;
     }
 
     // Re-arm only after a continuous minute without a timeout. Switching
@@ -110,23 +122,24 @@ internal static class FanActions
 
     public static void Start(MainForm form, Settings cfg)
     {
-        if (cfg.Fans.Enabled) _restoreUntil = Environment.TickCount64 + 20000;
+        if (cfg.Fans.Enabled) _restoreUntil = SystemClock.GetTickCount64() + 20000;
         FanFault? observedWait = null;
         var notice = new WaitNotice();
         _observer = new System.Windows.Forms.Timer { Interval = 1000 };
         _observer.Tick += (_, _) =>
         {
+            form.RefreshTrayAnimation();
             if (Runtime == null) return;
             var snapshot = Runtime.Snapshot;
             if (_restoreUntil != 0)
             {
                 if (!cfg.Fans.Enabled) _restoreUntil = 0;
-                else if (snapshot.Devices.Count == 0 && Environment.TickCount64 < _restoreUntil) return;
+                else if (snapshot.Devices.Count == 0 && SystemClock.GetTickCount64() < _restoreUntil) return;
                 else Apply(cfg);
                 return;
             }
             // Waiting is part of the approved session. Never clear the switch or binding here.
-            bool notify = notice.Due(snapshot.Waiting != null, Environment.TickCount64, cfg.Fans.IntervalMs);
+            bool notify = notice.Due(snapshot.Waiting != null, SystemClock.GetTickCount64(), cfg.Fans.IntervalMs);
             if (snapshot.Waiting is { } waiting)
             {
                 if (!ReferenceEquals(observedWait, waiting))

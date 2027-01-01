@@ -65,9 +65,10 @@ internal sealed partial class FanPage : SettingsPageBase
             if (!Visible || _rescanning) return;
             Runtime?.Refresh();
             var next = _read();
-            bool different = !_snapshot.Devices.Select(d => (d.Id, d.Name, d.Kind, d.BoardModel))
-                .SequenceEqual(next.Devices.Select(d => (d.Id, d.Name, d.Kind, d.BoardModel)))
-                || !_snapshot.Temperatures.Select(t => t.Id).SequenceEqual(next.Temperatures.Select(t => t.Id));
+            bool different = !_snapshot.Devices.Select(d => (d.Id, d.Name, d.Kind, d.BoardModel, d.DeviceId))
+                .SequenceEqual(next.Devices.Select(d => (d.Id, d.Name, d.Kind, d.BoardModel, d.DeviceId)))
+                || !_snapshot.Temperatures.Select(t => (t.Id, t.Name, t.DeviceId))
+                    .SequenceEqual(next.Temperatures.Select(t => (t.Id, t.Name, t.DeviceId)));
             _snapshot = next;
             if (different && !_offlineMode) Build();
             else RefreshValues();
@@ -153,9 +154,9 @@ internal sealed partial class FanPage : SettingsPageBase
     {
         // Grow compact rows toward the regular settings height without rebuilding
         // controls or moving keyboard focus when the window changes size.
-        int width = Math.Clamp(ClientSize.Width - S(40), S(WidthUnits), S(960));
+        int width = Numeric.Clamp(ClientSize.Width - S(40), S(WidthUnits), S(960));
         int left = Math.Max(0, (ClientSize.Width - width) / 2) + AutoScrollPosition.X;
-        int spare = Math.Clamp(ClientSize.Height - AutoScrollMinSize.Height, 0, S(_extraHeight));
+        int spare = Numeric.Clamp(ClientSize.Height - AutoScrollMinSize.Height, 0, S(_extraHeight));
         int used = 0;
         int Stretch() => _extraHeight == 0 ? 0 : spare * used / _extraHeight;
         foreach (PageRow row in Controls)
@@ -276,7 +277,7 @@ internal sealed partial class FanPage : SettingsPageBase
     {
         var number = new NumericUpDown
         {
-            AccessibleName = title, Minimum = min, Maximum = max, Increment = step, Value = Math.Clamp(value, min, max),
+            AccessibleName = title, Minimum = min, Maximum = max, Increment = step, Value = Numeric.Clamp(value, min, max),
             TextAlign = HorizontalAlignment.Center, BorderStyle = BorderStyle.FixedSingle
         };
         Place(row, number, x, width, 24);
@@ -305,11 +306,14 @@ internal sealed partial class FanPage : SettingsPageBase
         return source == null ? id : FanLabels.Temperature(source, _snapshot);
     }
 
+    private static string HeaderName(FanDevice device) =>
+        Port(device.Name).ToUpperInvariant().Replace("_", "").Replace(" ", "").Replace("-", "")
+            .TrimEnd("0123456789#".ToCharArray());
+
     // Use only explicit header names. Neither a channel index nor an RPM is a role.
     private static string? RoleKey(FanDevice device)
     {
-        string port = Port(device.Name).ToUpperInvariant().Replace("_", "").Replace(" ", "").Replace("-", "");
-        port = port.TrimEnd("0123456789#".ToCharArray());
+        string port = HeaderName(device);
         if (port.Contains("PUMP")) return "Pump";
         return port switch
         {
@@ -321,13 +325,14 @@ internal sealed partial class FanPage : SettingsPageBase
         };
     }
 
-    private static string OutputReadings(FanDevice device, string separator) =>
-        $"{T("Live")} {device.Percent}%{separator}{T("Readback")} {(device.FeedbackPercent is int value ? $"{value}%" : "--")}";
-
-    private void SpeedLabel(Panel row, string id, int x, int width, Label? duty = null)
+    private void SpeedLabels(Panel row, string id, int x, int percentWidth)
     {
-        var speed = Caption(row, "", x, width);
-        speed.TextAlign = duty == null ? ContentAlignment.MiddleRight : ContentAlignment.MiddleCenter;
+        var speed = Caption(row, "", x, 94);
+        var duty = Caption(row, "", x + 98, percentWidth);
+        speed.TextAlign = duty.TextAlign = ContentAlignment.MiddleCenter;
+        duty.ForeColor = Accent;
+        var port = _snapshot.Devices.FirstOrDefault(d => d.Id == id);
+        string label = port == null ? Port(id) : FanLabels.Channel(port, _snapshot);
         _speedLabels.Add(() =>
         {
             var device = _snapshot.Devices.FirstOrDefault(d => d.Id == id);
@@ -336,17 +341,17 @@ internal sealed partial class FanPage : SettingsPageBase
             int? rpm = reading?.Rpm;
             speed.Text = device == null ? T("Missing") : rpm == null ? "-- RPM" : $"{rpm} RPM";
             speed.ForeColor = device == null ? Warning : rpm > 0 ? Accent : UIColors.TextSub;
-            string label = device == null ? Port(id) : FanLabels.Channel(device);
             speed.AccessibleName = $"{label} · {T("Tachometer")} · {(rpm == null ? T("NoReading") : speed.Text)}";
-            if (duty == null) return;
-            // A command, a duty reading and a tachometer sample are independent.
-            string text = device?.Waiting != null ? "" :
-                device?.Percent != null ? OutputReadings(device, "\n") :
-                rpm is > 0 && reading?.ControlPercent is int actual ? $"{actual}%" : "";
-            duty.Text = text;
-            duty.Visible = text.Length != 0;
-            duty.AccessibleName = text.Length == 0 ? "" : $"{label} · {text}";
-            duty.Font = text.Contains('\n') ? _hintFont : Font;
+            // A requested output is not a measurement.
+            int? percent = device switch
+            {
+                { Waiting: null, Percent: not null } => device.FeedbackPercent,
+                { Waiting: null } when rpm > 0 => reading?.ControlPercent,
+                _ => null
+            };
+            duty.Text = percent.HasValue ? $"{percent}%" : "";
+            duty.Visible = percent.HasValue;
+            duty.AccessibleName = percent.HasValue ? $"{label} · {duty.Text}" : "";
         });
     }
 
@@ -468,7 +473,7 @@ internal sealed partial class FanPage : SettingsPageBase
             Caption(empty, T("NoDevice"), 16, 560, false, 10, 39).ForeColor = Warning;
             Caption(empty, T("ThisPC"), 16, 560, false, 51, 36);
         }
-        foreach (var group in devices.GroupBy(DeviceGroup))
+        foreach (var group in devices.GroupBy(d => DeviceGroup(d, _snapshot)))
         {
             var section = Section(group.Key, out _);
             if (group.Any(d => d.Kind is HardwareType.SuperIO or HardwareType.Motherboard))
@@ -513,12 +518,9 @@ internal sealed partial class FanPage : SettingsPageBase
                 mode.Text = waiting ? T("WaitingTemp") : description;
                 mode.ForeColor = waiting ? Warning : UIColors.TextSub;
             });
-            var duty = Caption(row, "", 394, 104, height: 30);
-            duty.TextAlign = ContentAlignment.MiddleCenter;
-            duty.ForeColor = Accent;
-            SpeedLabel(row, id, 296, 94, duty);
+            SpeedLabels(row, id, 296, 104);
             Button(row, T("Edit") + "  ›", 498, 78, () => OpenEditor(channel), height: 26).AccessibleName =
-                string.Join(" · ", new[] { T("Edit"), role, FanLabels.Channel(device) }.Where(text => !string.IsNullOrEmpty(text)));
+                string.Join(" · ", new[] { T("Edit"), role, FanLabels.Channel(device, _snapshot) }.Where(text => !string.IsNullOrEmpty(text)));
         }
 
         // Saved rules for unavailable hardware can still be rebound or reset.

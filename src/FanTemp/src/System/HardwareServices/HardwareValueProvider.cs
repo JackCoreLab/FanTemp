@@ -20,6 +20,7 @@ namespace FanTemp.src.SystemServices
         // 子服务与处理器
         private readonly PerformanceCounterManager _perfManager;
         private readonly ComponentProcessor _componentProcessor;
+        internal Func<ISensor?, float?> ReadTemperature { get; init; } = SensorTemperature.Celsius;
 
         // Tick 级智能缓存 (防止同帧重复计算)
         private readonly Dictionary<string, float?> _tickCache = new();
@@ -149,8 +150,8 @@ namespace FanTemp.src.SystemServices
         internal void RefreshCpuTemperature(IHardware cpu)
         {
             if (_cpuTemperature.Length != 0 || string.IsNullOrEmpty(_lastPrefCpuTemp) ||
-                Environment.TickCount64 < _nextCpuTemperatureRetry) return;
-            _nextCpuTemperatureRetry = Environment.TickCount64 + 3000;
+                SystemClock.GetTickCount64() < _nextCpuTemperatureRetry) return;
+            _nextCpuTemperatureRetry = SystemClock.GetTickCount64() + 3000;
             _cpuTemperature = SensorTemperature.Select(cpu, _lastPrefCpuTemp);
         }
 
@@ -163,7 +164,7 @@ namespace FanTemp.src.SystemServices
         {
             static float? Gib(ISensor? sensor)
             {
-                if (sensor?.Value is not float value || !float.IsFinite(value) || value < 0) return null;
+                if (sensor?.Value is not float value || !Numeric.IsFinite(value) || value < 0) return null;
                 return sensor.SensorType switch
                 {
                     SensorType.Data => value,
@@ -283,8 +284,8 @@ namespace FanTemp.src.SystemServices
             {
                 return key switch
                 {
-                    "CPU.Temp" => _componentProcessor.GetCpuTemp(),
-                    "GPU.Temp" when !_sensorMap.GpuReadings.Sleeping => SensorTemperature.Gpu(_manualSensorCache, alert: true),
+                    "CPU.Temp" => _componentProcessor.GetCpuTemp(ReadTemperature),
+                    "GPU.Temp" when !_sensorMap.GpuReadings.Sleeping => SensorTemperature.Gpu(_manualSensorCache, alert: true, ReadTemperature),
                     "MOBO.Temp" when _sensorMap.TryGetSensor(key, out var sensor) => SensorTemperature.BoardReading(sensor),
                     "DISK.Temp" => _diskManager.AlertTemperature,
                     _ => null
@@ -335,22 +336,22 @@ namespace FanTemp.src.SystemServices
 
                     // 2. CPU.Temp
                     case "CPU.Temp":
-                        result = string.IsNullOrEmpty(_lastPrefCpuTemp) ? _componentProcessor.GetCpuTemp()
-                            : SensorTemperature.Selected(_cpuTemperature);
+                        result = string.IsNullOrEmpty(_lastPrefCpuTemp) ? _componentProcessor.GetCpuTemp(ReadTemperature)
+                            : SensorTemperature.Selected(_cpuTemperature, ReadTemperature);
                         break;
                     case "GPU.Temp":
                         if (_sensorMap.GpuReadings.Sleeping) break;
-                        result = string.IsNullOrEmpty(_lastPrefGpuTemp) ? SensorTemperature.Gpu(_manualSensorCache)
-                            : SensorTemperature.Selected(_gpuTemperature);
+                        result = string.IsNullOrEmpty(_lastPrefGpuTemp) ? SensorTemperature.Gpu(_manualSensorCache, read: ReadTemperature)
+                            : SensorTemperature.Selected(_gpuTemperature, ReadTemperature);
                         break;
 
                     // 4. 每日流量
                     case "DATA.DayUp":
-                        result = TrafficLogger.GetTodayStats().up;
-                        break;
                     case "DATA.DayDown":
-                        result = TrafficLogger.GetTodayStats().down;
-                        break;
+                        var today = TrafficLogger.GetTodayStats();
+                        _tickCache["DATA.DayUp"] = today.up;
+                        _tickCache["DATA.DayDown"] = today.down;
+                        return _tickCache[key];
 
                     case "MEM.Load":
                         (result, Settings.DetectedRamTotalGB) = ReadRam(_manualSensorCache);
@@ -402,7 +403,7 @@ namespace FanTemp.src.SystemServices
                         else result = _manualSensorCache.GetValueOrDefault(key)?.Value;
                         break;
                 }
-                if (result.HasValue && !float.IsFinite(result.Value)) result = null;
+                if (result.HasValue && !Numeric.IsFinite(result.Value)) result = null;
                 return _tickCache[key] = result;
             }
             finally

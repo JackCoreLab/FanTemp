@@ -168,38 +168,6 @@ namespace FanTemp.src.UI.SettingsPage
             return cmb;
         }
 
-        /// <summary>
-        /// Adds a ComboBox for dynamic key-value pairs
-        /// </summary>
-        public static LiteComboBox AddComboPair(this LiteSettingsGroup group, SettingsPageBase page, string title, IEnumerable<dynamic> options, Func<string> get, Action<string> set)
-        {
-            var cmb = new LiteComboBox();
-            foreach (var opt in options)
-            {
-                string label = "";
-                string val = "";
-                
-                // Reflection to get Label/Value
-                Type t = opt.GetType();
-                var pLabel = t.GetProperty("Label");
-                var pValue = t.GetProperty("Value");
-                
-                if (pLabel != null) label = pLabel.GetValue(opt)?.ToString();
-                if (pValue != null) val = pValue.GetValue(opt)?.ToString();
-                
-                cmb.AddItem(label, val);
-            }
-
-            cmb.SelectValue(get());
-            // Immediate binding
-            cmb.Inner.SelectedIndexChanged += (s, e) => set(cmb.SelectedValue);
-            page.RegisterRefresh(() => cmb.SelectValue(get()));
-            AttachAutoWidth(cmb);
-
-            group.AddItem(new LiteSettingsItem(title, cmb));
-            return cmb;
-        }
-
         private static void AttachAutoWidth(LiteComboBox cmb)
         {
             cmb.Inner.DropDown += (s, e) =>

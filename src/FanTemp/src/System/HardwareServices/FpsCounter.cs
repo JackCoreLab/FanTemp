@@ -2,7 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
+using System.Buffers.Text;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -26,7 +26,7 @@ namespace FanTemp.src.SystemServices
 
         public FpsCounter(bool requested = false)
         {
-            if (requested) _lastAccess = Environment.TickCount64;
+            if (requested) _lastAccess = SystemClock.GetTickCount64();
             _timer = new System.Threading.Timer(Update, null, requested ? 0 : 500, 500);
             AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
         }
@@ -54,7 +54,7 @@ namespace FanTemp.src.SystemServices
 
         public float? GetFps()
         {
-            long now = Environment.TickCount64;
+            long now = SystemClock.GetTickCount64();
             Interlocked.Exchange(ref _lastAccess, now);
             if (!_isRunning) return null;
 
@@ -75,7 +75,7 @@ namespace FanTemp.src.SystemServices
             try
             {
                 if (_disposed) return;
-                long now = Environment.TickCount64;
+                long now = SystemClock.GetTickCount64();
                 long requested = Interlocked.Read(ref _lastAccess);
                 // A hidden panel can still request FPS for a 10-second history sample.
                 if (requested == 0 || now - requested > 15_000)
@@ -134,7 +134,7 @@ namespace FanTemp.src.SystemServices
             process.OutputDataReceived += (_, e) =>
             {
                 if (!ReferenceEquals(Volatile.Read(ref _presentMonProc), process) || string.IsNullOrEmpty(e.Data)) return;
-                _samples.Add(e.Data, Environment.TickCount64);
+                _samples.Add(e.Data, SystemClock.GetTickCount64());
             };
             process.BeginErrorReadLine();
             process.BeginOutputReadLine();
@@ -225,7 +225,7 @@ namespace FanTemp.src.SystemServices
             {
                 if (time <= _last) return;
                 _last = time;
-                while (_times.TryPeek(out double first) && time - first > 1.0) _times.Dequeue();
+                while (_times.Count > 0 && time - _times.Peek() > 1.0) _times.Dequeue();
                 _times.Enqueue(time);
                 double seconds = time - _times.Peek();
                 Rate = seconds >= 0.1 ? (float)((_times.Count - 1) / seconds) : 0;
@@ -235,9 +235,30 @@ namespace FanTemp.src.SystemServices
 
         private readonly ConcurrentDictionary<(int Pid, ulong Address), Chain> _chains = new();
         private volatile int _lastTarget;
+        private static readonly int ProcessId;
 
-        public void Add(ReadOnlySpan<char> line, long now)
+        static FpsSamples()
         {
+            using var process = Process.GetCurrentProcess();
+            ProcessId = process.Id;
+        }
+
+        // PresentMon numeric fields are ASCII. Parse them on the stack without
+        // allocating a PID, address and timestamp string for every present.
+        private static ReadOnlySpan<byte> Ascii(ReadOnlySpan<char> text, Span<byte> buffer)
+        {
+            if (text.Length > buffer.Length) return default;
+            for (int i = 0; i < text.Length; ++i)
+            {
+                if (text[i] > 127) return default;
+                buffer[i] = (byte)text[i];
+            }
+            return buffer[..text.Length];
+        }
+
+        public void Add(string row, long now)
+        {
+            var line = row.AsSpan();
             // --v1_metrics without display/GPU/input tracking has exactly ten columns.
             // The executable name can contain a comma. The nine fields after it are fixed.
             Span<Range> fields = stackalloc Range[10];
@@ -250,23 +271,27 @@ namespace FanTemp.src.SystemServices
                 end = comma;
             }
             fields[0] = ..end;
-            if (!int.TryParse(line[fields[1]], NumberStyles.None, CultureInfo.InvariantCulture, out int pid) || pid <= 0)
+            if (!HardwareRules.TryIndex(line[fields[1]], out uint process) || process is 0 or > int.MaxValue)
                 return;
+            int pid = (int)process;
 
             var name = line[fields[0]].Trim('"');
             if (name.IsEmpty ||
-                name.Equals("FanTemp.exe", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("PresentMon.exe", StringComparison.OrdinalIgnoreCase)) return;
+                name.Equals("FanTemp.exe".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("PresentMon.exe".AsSpan(), StringComparison.OrdinalIgnoreCase)) return;
 
             var address = line[fields[2]];
-            if (address.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) address = address[2..];
-            if (!ulong.TryParse(address, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong chain) ||
-                !double.TryParse(line[fields[7]], NumberStyles.Float, CultureInfo.InvariantCulture, out double time) ||
-                !double.IsFinite(time) || time < 0) return;
+            if (address.StartsWith("0x".AsSpan(), StringComparison.OrdinalIgnoreCase)) address = address[2..];
+            Span<byte> buffer = stackalloc byte[64];
+            var hex = Ascii(address.Trim(), buffer);
+            if (!Utf8Parser.TryParse(hex, out ulong chain, out int used, 'X') || used != hex.Length) return;
+            var seconds = Ascii(line[fields[7]].Trim(), buffer);
+            if (!Utf8Parser.TryParse(seconds, out double time, out used) || used != seconds.Length ||
+                !Numeric.IsFinite(time) || time < 0) return;
 
             if (!_chains.TryGetValue((pid, chain), out var stream))
             {
-                bool desktop = name.Equals("dwm.exe", StringComparison.OrdinalIgnoreCase);
+                bool desktop = name.Equals("dwm.exe".AsSpan(), StringComparison.OrdinalIgnoreCase);
                 stream = _chains.GetOrAdd((pid, chain), new Chain(now, desktop));
             }
             stream.Add(time, now);
@@ -275,7 +300,7 @@ namespace FanTemp.src.SystemServices
         public float? GetFps(int foreground, int focused, long now, FpsRenderers? renderers = null)
         {
             // Opening our settings should not hide a game that continues to render.
-            bool ownWindow = foreground == Environment.ProcessId;
+            bool ownWindow = foreground == ProcessId;
             if (!ownWindow) _lastTarget = foreground;
             int target = ownWindow ? _lastTarget : foreground;
             float activeRate = 0, focusedRate = 0, desktopRate = 0;
@@ -299,7 +324,7 @@ namespace FanTemp.src.SystemServices
             // When an app does not present its own frames, use DWM's actual Presents.
             // Do not add swap chains, guess the monitor Hz, or select an unrelated process.
             if (fps == 0) fps = desktopRate;
-            return fps > 0 ? MathF.Round(fps) : null;
+            return fps > 0 ? (float)Math.Round(fps) : null;
         }
 
         public void Expire(long now)

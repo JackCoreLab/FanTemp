@@ -94,7 +94,7 @@ namespace FanTemp.src.SystemServices
         {
             string path = Uri.UnescapeDataString(identifier);
             return path.StartsWith("/nic/", StringComparison.OrdinalIgnoreCase) &&
-                Guid.TryParse(path.AsSpan(5), out var guid) ? guid : null;
+                Guid.TryParse(path.Substring(5), out var guid) ? guid : null;
         }
 
         public string GetCurrentIP()

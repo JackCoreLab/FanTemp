@@ -9,7 +9,15 @@ internal static class SensorTemperature
 
     // Keep the original Celsius value, including zero. Fan safety checks run separately.
     internal static float? Read(ISensor? sensor) =>
-        sensor?.SensorType == SensorType.Temperature && sensor.Value is float t && float.IsFinite(t) ? t : null;
+        sensor?.SensorType == SensorType.Temperature && sensor.Value is float t && Numeric.IsFinite(t) ? t : null;
+
+    internal static bool IsValid(double? value) => value is > 0 and <= 200;
+
+    internal static float? Celsius(ISensor? sensor)
+    {
+        var value = Read(sensor);
+        return IsValid(value) ? value : null;
+    }
 
     // Only the initial choice of an unnamed header uses a narrower temperature range.
     internal static float? BoardReading(ISensor? sensor) =>
@@ -42,11 +50,12 @@ internal static class SensorTemperature
         return [];
     }
 
-    internal static float? Selected(ISensor[] selected)
+    internal static float? Selected(ISensor[] selected, Func<ISensor?, float?>? read = null)
     {
+        read ??= Celsius;
         float? maximum = null;
         foreach (var sensor in selected)
-            if (Read(sensor) is float value and > 0 and <= 200 && (maximum == null || value > maximum))
+            if (read(sensor) is float value && (maximum == null || value > maximum))
                 maximum = value;
         return maximum;
     }
@@ -55,13 +64,13 @@ internal static class SensorTemperature
         temp.HasValue ? $"{name} · {temp.Value:0} °C" : $"{name} · --";
 
     // Snapshot names and existing readings only. Opening a selector must not wake a disk.
-    internal static List<(string Value, string Label)> Options(IHardware? device)
+    internal static List<(string Value, string Label)> Options(IHardware? device, Func<ISensor?, float?>? read = null)
     {
         var options = new List<(string Value, string Label)>();
         if (device == null) return options;
         bool cpu = device.HardwareType == HardwareType.Cpu;
         if (cpu && Select(device, MaxCore) is { Length: > 0 } cores)
-            options.Add((MaxCore, Label("Core Max", Selected(cores))));
+            options.Add((MaxCore, Label("Core Max", Selected(cores, read))));
 
         var sensors = device.Sensors.Where(s => IsMeasurement(s) && (!cpu || !IsCoreMaximum(s.Name)));
         foreach (var group in sensors.GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
@@ -69,7 +78,7 @@ internal static class SensorTemperature
             foreach (var sensor in group)
             {
                 string label = group.Count() == 1 ? sensor.Name : $"{sensor.Name} #{sensor.Index}";
-                options.Add((sensor.Identifier.ToString(), Label(label, Selected([sensor]))));
+                options.Add((sensor.Identifier.ToString(), Label(label, Selected([sensor], read))));
             }
         }
         return options;
@@ -90,13 +99,13 @@ internal static class SensorTemperature
         };
     }
 
-    internal static float? Cpu(List<(ISensor Sensor, int Rank)> candidates)
+    internal static float? Cpu(List<(ISensor Sensor, int Rank)> candidates, Func<ISensor?, float?> read)
     {
         float? result = null;
         int best = int.MaxValue;
         foreach (var (sensor, rank) in candidates)
         {
-            if (rank > best || Read(sensor) is not float value || value is <= 0 or > 200) continue;
+            if (rank > best || read(sensor) is not float value) continue;
             if (rank < best || value > result) result = value;
             best = rank;
         }
@@ -110,11 +119,32 @@ internal static class SensorTemperature
         _ => null
     };
 
-    internal static float? Gpu(Dictionary<string, ISensor> sensors, bool alert = false)
+    internal static float? Gpu(Dictionary<string, ISensor> sensors, bool alert = false, Func<ISensor?, float?>? read = null)
     {
-        if (Read(sensors.GetValueOrDefault("GPU.Temp")) is float core and > 0 and <= 200) return core;
-        if (!alert) return null;
-        return Read(sensors.GetValueOrDefault("GPU.Temp.HotSpot")) is float hot and > 0 and <= 200 ? hot : null;
+        read ??= Celsius;
+        var core = read(sensors.GetValueOrDefault("GPU.Temp"));
+        return core ?? (alert ? read(sensors.GetValueOrDefault("GPU.Temp.HotSpot")) : null);
+    }
+
+    // A curve binds one stable sensor. Never pin the core that happens to be hottest.
+    internal static ISensor? DefaultSource(IHardware device, ISensor[]? sensors = null)
+    {
+        bool cpu = device.HardwareType == HardwareType.Cpu;
+        if (!cpu && device.HardwareType is not (HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel))
+            return null;
+
+        int best = int.MaxValue;
+        ISensor? selected = null;
+        foreach (var sensor in sensors ?? device.Sensors)
+        {
+            if (!IsMeasurement(sensor)) continue;
+            int rank = cpu ? CpuRank(sensor.Name) : GpuKey(sensor.Name) == "GPU.Temp" ? 1 : 0;
+            if (rank == 0 || rank > best) continue;
+            if (rank == 4 && !IsCoreMaximum(sensor.Name)) continue;
+            selected = rank == best ? null : sensor;
+            best = rank;
+        }
+        return selected;
     }
 
     // Select a stable board channel, never the hottest unrelated VRM, DIMM or CPU sensor.
@@ -144,5 +174,5 @@ internal static class SensorTemperature
     }
 
     private static bool Numbered(string name, string prefix) => name.StartsWith(prefix, StringComparison.Ordinal) &&
-        int.TryParse(name.AsSpan(prefix.Length), out _);
+        int.TryParse(name.Substring(prefix.Length), out _);
 }

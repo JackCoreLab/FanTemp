@@ -39,7 +39,7 @@ public sealed class FanEngine
         {
             if (rule is null || !rule.IsValid() || string.IsNullOrWhiteSpace(rule.SensorId) ||
                 !temperatures.TryGetValue(rule.SensorId, out double raw) ||
-                !double.IsFinite(raw) || raw < 0)
+                double.IsNaN(raw) || double.IsInfinity(raw) || raw < 0)
             {
                 Reset(channel);
                 return new(null, rule?.SensorId, 0, true);

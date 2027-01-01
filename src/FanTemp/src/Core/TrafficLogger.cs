@@ -93,7 +93,7 @@ namespace FanTemp.src.Core
                 catch (Exception ex) { Debug.WriteLine($"[TrafficLogger] 写入备份失败: {ex.Message}"); }
             }
 
-            File.Move(_tempPath, _filePath, true);
+            PortablePaths.CommitFile(_tempPath, _filePath);
         }
 
         private static void CleanupTempFile()

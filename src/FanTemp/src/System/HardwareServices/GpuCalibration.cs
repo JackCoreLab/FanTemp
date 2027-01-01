@@ -41,13 +41,13 @@ internal static class GpuCalibration
     }
 
     internal static float? ClockMhz(ulong hz) =>
-        hz is >= 100_000_000 and <= 10_000_000_000 ? MathF.Round(hz / 1_000_000f) : null;
+        hz is >= 100_000_000 and <= 10_000_000_000 ? (float)Math.Round(hz / 1_000_000f) : null;
 
     internal static float? FanRpm(uint rpm) => rpm is >= 300 and <= 20000 ? rpm : null;
 
     private static (float? Clock, float? Fan) ReadWindows(string? deviceId, bool singleFan)
     {
-        if (string.IsNullOrEmpty(deviceId) || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134))
+        if (string.IsNullOrEmpty(deviceId) || Environment.OSVersion.Version < new Version(10, 0, 17134))
             return default;
         try
         {

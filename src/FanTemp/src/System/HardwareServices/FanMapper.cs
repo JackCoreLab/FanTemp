@@ -12,7 +12,7 @@ internal static class FanMapper
         if (hw.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO)) return false;
         if (!name.StartsWith("Fan", StringComparison.OrdinalIgnoreCase)) return false;
         var suffix = name.AsSpan(3).Trim();
-        return suffix.IsEmpty || uint.TryParse(suffix.TrimStart('#'), out _);
+        return suffix.IsEmpty || HardwareRules.TryIndex(suffix.TrimStart('#').TrimStart(), out _);
     }
 
     internal static List<Input> ScanAndMapFans(IComputer computer, Settings cfg, Dictionary<string, ISensor> map,

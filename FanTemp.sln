@@ -1,0 +1,57 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{03EA3A94-7D4C-429A-A18A-5E11936194E3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FanTemp", "src\FanTemp\FanTemp.csproj", "{FACAC868-C126-4B00-A4F2-BC597036BF51}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FanTemp.FanControl", "src\FanTemp.FanControl\FanTemp.FanControl.csproj", "{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{75537788-234A-4E62-ABC4-E9A1C9876E98}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FanTemp.FanControl.Tests", "tests\FanTemp.FanControl.Tests\FanTemp.FanControl.Tests.csproj", "{EDDECB3D-777C-48D9-9561-CF4285A62A98}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FanTemp.UI.Tests", "tests\FanTemp.UI.Tests\FanTemp.UI.Tests.csproj", "{5F65E759-BE3A-4FDF-9904-FEB2B12C163A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FanTemp.Runtime.Tests", "tests\FanTemp.Runtime.Tests\FanTemp.Runtime.Tests.csproj", "{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{FACAC868-C126-4B00-A4F2-BC597036BF51}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FACAC868-C126-4B00-A4F2-BC597036BF51}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FACAC868-C126-4B00-A4F2-BC597036BF51}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FACAC868-C126-4B00-A4F2-BC597036BF51}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EDDECB3D-777C-48D9-9561-CF4285A62A98}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EDDECB3D-777C-48D9-9561-CF4285A62A98}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EDDECB3D-777C-48D9-9561-CF4285A62A98}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EDDECB3D-777C-48D9-9561-CF4285A62A98}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5F65E759-BE3A-4FDF-9904-FEB2B12C163A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5F65E759-BE3A-4FDF-9904-FEB2B12C163A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5F65E759-BE3A-4FDF-9904-FEB2B12C163A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5F65E759-BE3A-4FDF-9904-FEB2B12C163A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{FACAC868-C126-4B00-A4F2-BC597036BF51} = {03EA3A94-7D4C-429A-A18A-5E11936194E3}
+		{2603A2DE-F1D7-4931-9AB5-B9B50F037F9A} = {03EA3A94-7D4C-429A-A18A-5E11936194E3}
+		{EDDECB3D-777C-48D9-9561-CF4285A62A98} = {75537788-234A-4E62-ABC4-E9A1C9876E98}
+		{5F65E759-BE3A-4FDF-9904-FEB2B12C163A} = {75537788-234A-4E62-ABC4-E9A1C9876E98}
+		{B188ABDC-EBA1-4FDC-8A67-CF64EBB15C5D} = {75537788-234A-4E62-ABC4-E9A1C9876E98}
+	EndGlobalSection
+EndGlobal

@@ -40,7 +40,7 @@ namespace FanTemp.src.Core
         /// </summary>
         public static (bool AcOnline, bool IsCharging) GetPowerStatus()
         {
-            long now = Environment.TickCount64;
+            long now = SystemClock.GetTickCount64();
             if (now - _lastPowerCheck > 3000) // 3000ms 自动节流
             {
                 _lastPowerCheck = now;

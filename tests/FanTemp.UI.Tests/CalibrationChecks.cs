@@ -12,6 +12,8 @@ static partial class Program
     {
         var live = new Settings();
         var items = HardwareCalibration.Items;
+        Check(HardwareCalibration.RoundValue(12.345f) == 12.34f && HardwareCalibration.RoundValue(12.355f) == 12.36f,
+              "manual and automatic limits use the same single-precision rounding");
         Check(items.Select(i => i.Default).SequenceEqual([65f, 4200, 100, 1800, 4000, 5000, 3500, 3000]) &&
               items.All(i => i.Resolve(live) == (i.Default, CalibrationSource.Default)), "eight stable fallbacks");
         var hw = new CalibrationReadings("CPU A", 144, 3300, "/gpu/0", "Card A", 125, 1737, 3000,

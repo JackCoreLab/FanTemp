@@ -218,36 +218,20 @@ namespace FanTemp
             string unit = MetricUtils.GetDisplayUnit(item.Key, rawUnit, userFmt);
 
             // 3. 拼接并生成样本 (将所有数字替换为 '0')
-            // [Optimization] 使用 string.Create 避免中间数组分配 (Net 8.0+)
             bool appendUnit = !string.IsNullOrEmpty(unit) && !val.EndsWith(unit);
-            int totalLen = val.Length + (appendUnit ? unit.Length : 0);
-            
-            return string.Create(totalLen, (val, unit, appendUnit), (span, state) =>
+            var sample = new char[val.Length + (appendUnit ? unit.Length : 0)];
+            for (int i = 0; i < sample.Length; i++)
             {
-                var (v, u, append) = state;
-                int pos = 0;
-                
-                // 写入数值部分 (数字转0)
-                foreach (char c in v)
-                {
-                    span[pos++] = char.IsDigit(c) ? '0' : c;
-                }
-                
-                // 写入单位部分
-                if (append)
-                {
-                    foreach (char c in u)
-                    {
-                        span[pos++] = char.IsDigit(c) ? '0' : c; 
-                    }
-                }
-            });
+                char c = i < val.Length ? val[i] : unit[i - val.Length];
+                sample[i] = char.IsDigit(c) ? '0' : c;
+            }
+            return new string(sample);
         }
 
         // [通用方案] 获取当前布局的签名是否变化 (用于检测是否需要重绘)
-        public string GetLayoutSignature(List<Column> cols)
+        public int GetLayoutSignature(List<Column> cols)
         {
-            if (cols == null || cols.Count == 0) return "";
+            if (cols == null || cols.Count == 0) return 0;
             
             unchecked
             {
@@ -261,7 +245,8 @@ namespace FanTemp
                         if (_mode == LayoutMode.Taskbar)
                         {
                             // 比例字体下相同位数也可能有不同宽度，且插件可改变标题或单位。
-                            hash = HashCode.Combine(hash, item.ShortLabel, item.GetFormattedText(true));
+                            string value = item.GetFormattedText(true);
+                            hash = HashCode.Combine(hash, item.ShortLabel, value, item.CachedColorState);
                             return;
                         }
                         string text = item.TextValue ?? item.GetFormattedText(true);
@@ -273,7 +258,7 @@ namespace FanTemp
                     AddItemToHash(col.Top);
                     AddItemToHash(col.Bottom);
                 }
-                return hash.ToString();
+                return hash;
             }
         }
     }

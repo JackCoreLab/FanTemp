@@ -42,7 +42,7 @@ internal sealed class FanCurveEditor : Control
         get => (int)Math.Round(_selectedDegrees / (double)_rule.Unit);
         set
         {
-            int index = Math.Clamp(value, 0, _rule.Values.Count - 1);
+            int index = Numeric.Clamp(value, 0, _rule.Values.Count - 1);
             if (index == SelectedIndex) return;
             _selectedDegrees = index * _rule.Unit;
             Invalidate();
@@ -57,7 +57,7 @@ internal sealed class FanCurveEditor : Control
         get => _temperature;
         set
         {
-            var next = value is double t && double.IsFinite(t) ? value : null;
+            var next = value is double t && Numeric.IsFinite(t) ? value : null;
             if (_temperature == next) return;
             _temperature = next;
             Invalidate();
@@ -166,7 +166,7 @@ internal sealed class FanCurveEditor : Control
         DrawNode(SelectedIndex, 5.3f, true);
 
         if (Temperature is double t)
-            DrawTemperature(g, plot, Math.Clamp(t, 0, 100), contrast ? text : Color.FromArgb(166, 79, 0));
+            DrawTemperature(g, plot, Numeric.Clamp(t, 0, 100), contrast ? text : Color.FromArgb(166, 79, 0));
 
         int hint = _hover >= 0 && _hover < _rule.Values.Count ? _hover : Focused ? SelectedIndex : -1;
         if (hint >= 0)
@@ -225,12 +225,11 @@ internal sealed class FanCurveEditor : Control
         var size = TextRenderer.MeasureText(g, label, Font, Size.Empty, LabelFlags);
         size += new Size(4 * pad, 2 * pad);
         if (size.Width > plot.Width || size.Height > plot.Height) return;
-        int x = Math.Clamp((int)point.X - size.Width / 2, plot.Left, plot.Right - size.Width);
+        int x = Numeric.Clamp((int)point.X - size.Width / 2, plot.Left, plot.Right - size.Width);
         int y = (int)point.Y - size.Height - 3 * pad;
         if (y < plot.Top) y = (int)point.Y + 3 * pad;
         var box = new Rectangle(new Point(x, Math.Min(y, plot.Bottom - size.Height)), size);
-        using var brush = new SolidBrush(background);
-        g.FillRoundedRectangle(brush, box, new Size(pad, pad));
+        UIUtils.FillRoundRect(g, box, pad, background);
         TextRenderer.DrawText(g, label, Font, box, BackColor, LabelFlags);
     }
 
@@ -240,7 +239,7 @@ internal sealed class FanCurveEditor : Control
         if (plot.Width <= 0 || plot.Height <= 0 ||
             !Rectangle.Inflate(plot, padding, padding).Contains(location)) return -1;
         double fraction = (location.X - plot.Left) / (double)plot.Width;
-        return (int)Math.Round(Math.Clamp(fraction, 0, 1) * (_rule.Values.Count - 1));
+        return (int)Math.Round(Numeric.Clamp(fraction, 0, 1) * (_rule.Values.Count - 1));
     }
 
     private void SetHover(int index)
@@ -282,7 +281,7 @@ internal sealed class FanCurveEditor : Control
         if (plot.Height <= 0) return;
         _dragging = true;
         double percent = 100.0 * (plot.Bottom - e.Y + _grabOffset) / plot.Height;
-        int snapped = (int)Math.Round(Math.Clamp(percent, 0, 100) / _rule.Unit) * _rule.Unit;
+        int snapped = (int)Math.Round(Numeric.Clamp(percent, 0, 100) / _rule.Unit) * _rule.Unit;
         SetOutput(snapped, keyboard: false);
     }
 
@@ -333,7 +332,7 @@ internal sealed class FanCurveEditor : Control
 
     private void SetOutput(int value, bool keyboard)
     {
-        if (Math.Clamp(value, 0, 100) == _rule.Values[SelectedIndex]) return;
+        if (Numeric.Clamp(value, 0, 100) == _rule.Values[SelectedIndex]) return;
         if (keyboard) EditStarted?.Invoke(this, EventArgs.Empty);
         _rule.SetPoint(SelectedIndex, value);
         Invalidate();

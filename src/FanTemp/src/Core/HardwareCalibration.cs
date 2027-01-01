@@ -34,6 +34,7 @@ internal sealed record HardwareCalibration(string Key, string Unit, float Defaul
     private static readonly Dictionary<string, HardwareCalibration> ByKey = Items.ToDictionary(i => i.Key);
     internal static HardwareCalibration? Find(string key) => string.IsNullOrEmpty(key) ? null : ByKey.GetValueOrDefault(key);
     internal bool Valid(float value) => value > 0 && value <= Maximum;
+    internal static float RoundValue(float value) => (float)Math.Round(value * 100f) / 100f;
 
     // Separately remember different adapters, fan ports and processor clock groups.
     // A selection made in the draft may not have reached the monitor yet.
@@ -77,7 +78,7 @@ internal sealed record HardwareCalibration(string Key, string Unit, float Defaul
             _ => null
         };
         return reported is float limit && limit >= 1 && Valid(limit)
-            ? (MathF.Round(limit, 2), CalibrationSource.Auto) : (Default, CalibrationSource.Default);
+            ? (RoundValue(limit), CalibrationSource.Auto) : (Default, CalibrationSource.Default);
     }
 
     internal void SetManual(Settings draft, float? value)

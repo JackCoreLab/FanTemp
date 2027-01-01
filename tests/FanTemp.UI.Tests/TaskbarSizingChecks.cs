@@ -1,10 +1,30 @@
 using FanTemp;
 using FanTemp.src.Core;
+using FanTemp.src.SystemServices.InfoService;
+using FanTemp.src.UI.Helpers;
+using System.Diagnostics;
 
 static partial class Program
 {
     static void CheckTaskbarSizing()
     {
+        long nextCheck = 0;
+        int probes = 0;
+        for (int i = 0; i < 100; i++)
+            if (TaskbarBizHelper.ShellCheckDue(i * Stopwatch.Frequency / 10, ref nextCheck, false)) probes++;
+        Check(probes == 2, "100 ms taskbar updates probe shell settings only twice in ten seconds");
+        long now = Stopwatch.Frequency * 10L;
+        Check(TaskbarBizHelper.ShellCheckDue(now - 1, ref nextCheck, true) &&
+              !TaskbarBizHelper.ShellCheckDue(now, ref nextCheck, false) &&
+              TaskbarBizHelper.ShellCheckDue(now * 2, ref nextCheck, false),
+              "shell recovery or reload bypasses the interval and late ticks still refresh");
+        Check(!TaskbarWinHelper.NeedsWidgetsWidth(true, false, 1) &&
+              !TaskbarWinHelper.NeedsWidgetsWidth(true, true, 0) &&
+              !TaskbarWinHelper.NeedsWidgetsWidth(false, true, null) &&
+              TaskbarWinHelper.NeedsWidgetsWidth(true, true, 1) &&
+              TaskbarWinHelper.NeedsWidgetsWidth(false, false, 1),
+              "only probe an installed widget package if enabled and relevant to the chosen edge");
+
         static MetricItem Item(string key, string label, float value) => new()
         {
             Key = key, Value = value, BoundConfig = new MonitorItemConfig { Key = key, TaskbarLabel = label }
@@ -53,6 +73,18 @@ static partial class Program
             image.Save(Path.Combine(AppContext.BaseDirectory, "taskbar-sizing.png"));
         }
         var signature = layout.GetLayoutSignature(cols);
+        Check(signature == layout.GetLayoutSignature(cols), "identical readings keep taskbar layout and paint state");
+        var pluginItem = Item("DASH.TaskbarColorTest", "Plugin", 0);
+        Check(pluginItem.DashboardKey == "TaskbarColorTest", "cache the plugin name separately from the color key");
+        pluginItem.TextValue = "OK";
+        List<Column> plugin = [new() { Top = pluginItem }];
+        var before = layout.GetLayoutSignature(plugin);
+        InfoService.Instance.InjectValue("TaskbarColorTest.Color", "2");
+        Check(before != layout.GetLayoutSignature(plugin), "color-only plugin updates still repaint");
+        InfoService.Instance.RemoveDataByPrefix("TaskbarColorTest.");
+        Check(before == layout.GetLayoutSignature(plugin), "removing the plugin color restores its previous state");
+        pluginItem.Key = "CPU.Temp";
+        Check(pluginItem.DashboardKey == null, "changing to hardware removes the plugin name");
         load.Value = 100;
         BuildAndCheck();
         Check(cpu.ColumnWidth > compact && signature != layout.GetLayoutSignature(cols), "taskbar grows for 100%");

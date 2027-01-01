@@ -311,7 +311,7 @@ namespace FanTemp.src.Core
             }
 
             Color color;
-            if (colorStr.StartsWith('#'))
+            if (colorStr.StartsWith("#", StringComparison.Ordinal))
             {
                 ReadOnlySpan<char> hex = colorStr.AsSpan(1);
                 try {

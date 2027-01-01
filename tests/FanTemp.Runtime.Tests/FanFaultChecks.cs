@@ -4,11 +4,12 @@ using LibreHardwareMonitor.Hardware;
 using FanTemp.FanControl;
 using FanTemp.src.SystemServices;
 
-static class FanFaultChecks
+public static class FanFaultChecks
 {
     public class Probe : DispatchProxy
     {
         public readonly Dictionary<string, object?> Values = new();
+        public int SensorReads;
         public Action? OnUpdate;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -20,6 +21,7 @@ static class FanFaultChecks
                 return null;
             }
             if (method.Name == "ResetMin") { Values["get_Min"] = null; return null; }
+            if (method.Name == "get_Sensors") SensorReads++;
             return Values[method.Name];
         }
     }
@@ -61,6 +63,7 @@ static class FanFaultChecks
                 return sensor;
             }
             var input = Sensor(gpu, gpuKey, SensorType.Temperature, "GPU Core", "0", 28f);
+            var limit = Sensor(gpu, gpuKey, SensorType.Temperature, "GPU Critical Limit", "1", 100f);
             var source = ((Probe)input).Values;
             var cpuInput = Sensor(cpu, "cpu", SensorType.Temperature, "CPU Core", "0", 30f);
             var output = Output(gpu, "0", out var control);
@@ -69,15 +72,18 @@ static class FanFaultChecks
             var mixedOutput = Output(board, "3", out var mixedControl);
             machine["get_Hardware"] = new List<IHardware> { gpu, board, cpu };
             device["get_Name"] = "Mock GPU";
+            device["get_Identifier"] = new Identifier(gpuKey, "0");
             device["get_HardwareType"] = gpuType;
             device["get_SubHardware"] = Array.Empty<IHardware>();
-            device["get_Sensors"] = new[] { output, fixedOutput, input };
+            device["get_Sensors"] = new[] { output, fixedOutput, input, limit };
             headers["get_Name"] = "Mock board";
+            headers["get_Identifier"] = new Identifier("board", "0");
             headers["get_HardwareType"] = HardwareType.SuperIO;
             headers["get_Parent"] = null;
             headers["get_SubHardware"] = Array.Empty<IHardware>();
             headers["get_Sensors"] = new[] { cpuOutput, mixedOutput };
             processor["get_Name"] = "Mock CPU";
+            processor["get_Identifier"] = new Identifier("cpu", "0");
             processor["get_HardwareType"] = HardwareType.Cpu;
             processor["get_SubHardware"] = Array.Empty<IHardware>();
             processor["get_Sensors"] = new[] { cpuInput };
@@ -85,13 +91,16 @@ static class FanFaultChecks
             // Never call Opened. Only the synchronous sample below can touch these mock objects.
             long ticks = 1000;
             using var runtime = new FanRuntime(computer, new object(), () => { }) { Milliseconds = () => ticks };
-            var sample = typeof(FanRuntime).GetMethod("ReadAndControl", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .CreateDelegate<Func<List<FanChannel>, bool>>(runtime);
+            var method = typeof(FanRuntime).GetMethod("ReadAndControl", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var sample = (Func<List<FanChannel>, bool>)method.CreateDelegate(typeof(Func<List<FanChannel>, bool>), runtime);
             sample([]);
             FanDevice Device(ISensor port) => runtime.Snapshot.Devices.Single(d => d.Id == "LHM/Control" + port.Identifier);
             var fan = Device(output);
             var other = Device(fixedOutput);
             var temperature = runtime.Snapshot.Temperatures.Single(t => t.Id == "LHM/Temp" + input.Identifier);
+            if (error == "poll reuse")
+                check(temperature.IsDefault && temperature.DeviceId == fan.DeviceId && temperature.Kind == gpuType &&
+                      runtime.Snapshot.Temperatures.Count == 2, "only real measurements offered, GPU default belongs to its controller");
             var cpuRule = new FanRule { SensorId = "LHM/Temp" + cpuInput.Identifier };
             cpuRule.SetPoint(8, 70);
             var plan = new FanSettings { Enabled = true };
@@ -120,6 +129,7 @@ static class FanFaultChecks
                 Report(cpuInput, 30f);
             }
             Publish();
+            ((Probe)gpu).SensorReads = 0;
             sample(channels);
             check(runtime.IsRunning && control.Log.SequenceEqual([50]) && fixedControl.Log.SequenceEqual([65]) &&
                   cpuControl.Log.SequenceEqual([50]) && mixedControl.Log.SequenceEqual([50]),
@@ -127,6 +137,11 @@ static class FanFaultChecks
 
             if (error == "poll reuse")
             {
+                check(((Probe)gpu).SensorReads == 2, "one discovery and one post-update sensor list for all GPU channels");
+                var map = new Dictionary<string, ISensor> { ["GPU.Temp"] = input };
+                check(SensorTemperature.Gpu(map, read: runtime.ReadTemperature) == 28 &&
+                      SensorTemperature.Selected([input], runtime.ReadTemperature) == 28,
+                      "auto and manually selected display temperatures use the same fresh reading");
                 int updates = 0;
                 ((Probe)gpu).OnUpdate = () => updates++;
                 ticks += 499;
@@ -141,6 +156,23 @@ static class FanFaultChecks
                 sample(channels);
                 check(Device(output).Waiting?.SampleAgeMs == 8001 && control.Log.SequenceEqual([50, -1]),
                       "neither reuse nor an update without assignment renews a sample");
+                check(SensorTemperature.Gpu(map, read: runtime.ReadTemperature) == null &&
+                      SensorTemperature.Selected([input], runtime.ReadTemperature) == null &&
+                      runtime.Snapshot.Temperatures.Single(t => t.Id == temperature.Id).Value == null,
+                      "expired sensor values disappear from both display and control");
+                Publish();
+                sample(channels);
+                check(SensorTemperature.Gpu(map, read: runtime.ReadTemperature) == 28 &&
+                      Device(output).Waiting == null && control.Log.SequenceEqual([50, -1, 50]),
+                      "the same temperature reported again restores display and curve together");
+                ticks += 8500;
+                Report(cpuInput, 30);
+                sample(channels);
+                ticks += 1000;
+                Report(input, 255);
+                sample(channels);
+                check(runtime.Snapshot.Fault is { Code: "Fan.ReadingInvalid", Value: 255 } && !runtime.IsRunning,
+                      "invalid data during a timeout stops control instead of resuming a stale curve");
                 continue;
             }
 

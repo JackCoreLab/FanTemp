@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using FanTemp.src.Core;
@@ -21,7 +22,10 @@ namespace FanTemp.src.UI.Helpers
         private int _taskbarHeight = 32;
         private IntPtr _hTaskbar = IntPtr.Zero;
         private IntPtr _hTray = IntPtr.Zero;
-        private bool _isWin11;
+        private readonly bool _isWin11;
+        private long _nextShellCheck;
+        private bool _centered;
+        private int _widgetWidth;
         
         // 样式相关
         private bool _lastIsLightTheme = false;
@@ -44,8 +48,19 @@ namespace FanTemp.src.UI.Helpers
         // =================================================================
         // 样式与主题
         // =================================================================
-        public void CheckTheme(bool force = false)
+        internal static bool ShellCheckDue(long now, ref long next, bool force)
         {
+            if (!force && now < next) return false;
+            next = now + 5 * Stopwatch.Frequency;
+            return true;
+        }
+
+        internal void RefreshShell(long now, bool force)
+        {
+            if (!ShellCheckDue(now, ref _nextShellCheck, force)) return;
+            if (_isWin11 && !IsVertical())
+                (_centered, _widgetWidth) = TaskbarWinHelper.ReadLayoutSettings(_cfg.TaskbarAlignLeft);
+
             bool isLight = _winHelper.IsSystemLightTheme();
             if (!force && isLight == _lastIsLightTheme) return;
             _lastIsLightTheme = isLight;
@@ -82,24 +97,18 @@ namespace FanTemp.src.UI.Helpers
         // =================================================================
         // 布局与定位
         // =================================================================
-        public void FindHandles()
+        public void AttachToTaskbar()
         {
             var handles = _winHelper.FindHandles(_cfg.TaskbarMonitorDevice);
             _hTaskbar = handles.hTaskbar;
             _hTray = handles.hTray;
+            if (_hTaskbar != IntPtr.Zero) _winHelper.AttachToTaskbar(_hTaskbar);
         }
 
         public bool IsTaskbarValid()
         {
             if (_hTaskbar == IntPtr.Zero) return false;
             return TaskbarWinHelper.IsWindow(_hTaskbar);
-        }
-
-        public void AttachToTaskbar()
-        {
-            if (_hTaskbar == IntPtr.Zero) FindHandles();
-            if (_hTaskbar == IntPtr.Zero) return;
-            _winHelper.AttachToTaskbar(_hTaskbar);
         }
 
         public void UpdateTaskbarRect()
@@ -154,24 +163,17 @@ namespace FanTemp.src.UI.Helpers
             Screen currentScreen = Screen.FromRectangle(_taskbarRect);
             if (currentScreen == null) currentScreen = Screen.PrimaryScreen;
             
-            bool sysCentered = TaskbarWinHelper.IsCenterAligned();
             bool isPrimary = currentScreen.Primary;
-            
-            int rawWidgetWidth = TaskbarWinHelper.GetWidgetsWidth();      
-            int manualOffset = _cfg.TaskbarManualOffset; 
-            int leftModeTotalOffset = rawWidgetWidth + manualOffset;
-            int sysRightAvoid = sysCentered ? 0 : rawWidgetWidth;
-            int rightModeTotalOffset = sysRightAvoid + manualOffset;
-
-            int timeWidth = _isWin11 ? 90 : 0; 
-            bool alignLeft = _cfg.TaskbarAlignLeft && sysCentered; 
+            int offset = _cfg.TaskbarManualOffset + _widgetWidth;
+            int timeWidth = _isWin11 ? 90 : 0;
+            bool alignLeft = _cfg.TaskbarAlignLeft && _centered;
 
             topScreen = _taskbarRect.Top;
 
             if (alignLeft)
             {
                 int startX = _taskbarRect.Left + 6;
-                if (leftModeTotalOffset > 0) startX += leftModeTotalOffset;
+                if (offset > 0) startX += offset;
                 leftScreen = startX;
             }
             else
@@ -187,12 +189,12 @@ namespace FanTemp.src.UI.Helpers
                 if (isPrimary && _hTray != IntPtr.Zero && _winHelper.GetWindowRectWrapper(_hTray, out Rectangle tray))
                 {
                     leftScreen = tray.Left - panelWidth - 6;
-                    leftScreen -= rightModeTotalOffset;
+                    leftScreen -= offset;
                 }
                 else
                 {
                     leftScreen = _taskbarRect.Right - panelWidth - 10;
-                    leftScreen -= rightModeTotalOffset;
+                    leftScreen -= offset;
                     leftScreen -= timeWidth;
                 }
             }

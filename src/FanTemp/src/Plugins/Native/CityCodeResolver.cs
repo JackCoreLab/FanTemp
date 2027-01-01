@@ -129,19 +129,12 @@ namespace FanTemp.src.Plugins.Native
             _isLoading = true;
             try
             {
-                // [Optimization] Use SocketsHttpHandler with Proxy support and Decompression
-                var handler = new SocketsHttpHandler
+                var handler = new HttpClientHandler
                 {
                     AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
-                    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
                     UseProxy = true,
                     // Use system proxy
-                    Proxy = System.Net.WebRequest.GetSystemWebProxy(),
-                    // [Fix] Bypass SSL validation for users with problematic certificates/proxies
-                    SslOptions = new System.Net.Security.SslClientAuthenticationOptions 
-                    {
-                        RemoteCertificateValidationCallback = delegate { return true; }
-                    }
+                    Proxy = System.Net.WebRequest.GetSystemWebProxy()
                 };
 
                 using (var client = new HttpClient(handler))

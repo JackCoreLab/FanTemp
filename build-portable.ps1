@@ -6,10 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$dotnet = Join-Path $PSScriptRoot '.tools/dotnet/dotnet.exe'
-if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
-    $dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-}
+$dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 $project = Join-Path $PSScriptRoot 'src/FanTemp/FanTemp.csproj'
 $guide = Join-Path $PSScriptRoot 'PORTABLE.md'
 $guideName = '使用说明(必读) - README.txt'
@@ -25,12 +22,21 @@ $languageFiles = @('de', 'en', 'es', 'fr', 'ja', 'ko', 'ru', 'zh-tw', 'zh') | Fo
 $instructions = (Get-Content -LiteralPath $guide -Raw -Encoding utf8) -replace '(?m)^#{1,3} ', ''
 $instructions = $instructions.Replace('**', '').Replace('`', '')
 
-# 根目录只允许启动程序和使用说明，其余文件按用途放在 resources 下。
+# 依赖由 FanTemp.exe.config 指向 resources/lib。只复制明确列出的文件。
+$libraries = @(
+    'FanTemp.FanControl', 'LibreHardwareMonitorLib', 'HidSharp', 'BlackSharp.Core', 'RAMSPDToolkit-NDD',
+    'DiskInfoToolkit', 'de-DE/DiskInfoToolkit.resources', 'es-ES/DiskInfoToolkit.resources',
+    'Microsoft.Bcl.AsyncInterfaces', 'Microsoft.Bcl.HashCode', 'System.Buffers', 'System.CodeDom',
+    'System.Collections.Immutable', 'System.Formats.Nrbf', 'System.IO.Pipelines', 'System.Memory',
+    'System.Numerics.Vectors', 'System.Reflection.Metadata', 'System.Resources.Extensions',
+    'System.Runtime.CompilerServices.Unsafe', 'System.Security.AccessControl', 'System.Security.Principal.Windows',
+    'System.Text.Encodings.Web', 'System.Text.Json', 'System.Threading.AccessControl', 'System.Threading.Tasks.Extensions'
+) | ForEach-Object { "resources/lib/$_.dll" }
 $fpsFiles = @('resources/PresentMon/PresentMon.exe', 'resources/PresentMon/LICENSE.txt', 'resources/PresentMon/THIRD_PARTY.txt')
 $required = @(
-    'FanTemp.exe', $guideName,
+    'FanTemp.exe', 'FanTemp.exe.config',
     'resources/licenses/LICENSE', 'resources/licenses/THIRD-PARTY-NOTICES.md'
-) + $languageFiles + $fpsFiles
+) + $languageFiles + $fpsFiles + $libraries
 foreach ($group in 'themes', 'plugins') {
     $folder = Join-Path $PSScriptRoot "src/FanTemp/resources/$group"
     $templates = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.json')
@@ -39,7 +45,7 @@ foreach ($group in 'themes', 'plugins') {
 }
 if ('resources/themes/DarkFlat_Classic.json' -notin $required) { throw '缺少默认主题' }
 
-# 便携包复用系统安装的桌面运行时。BuildOnly 只生成解压目录。
+# 便携版使用 Windows 上的 .NET Framework。BuildOnly 只生成解压目录。
 $oldHome = $env:DOTNET_CLI_HOME
 $oldPackages = $env:NUGET_PACKAGES
 Push-Location -LiteralPath $PSScriptRoot
@@ -47,7 +53,7 @@ try {
     $env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.tools/home'
     $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.tools/packages'
     $sdk = & $dotnet --version | Select-Object -Last 1
-    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') { throw '需要 .NET 10 SDK。' }
+    if ($LASTEXITCODE -ne 0 -or [int]($sdk.Split('.')[0]) -lt 8) { throw '需要 .NET SDK 8 或更高版本。' }
     # 便携目录可能含用户配置，重复构建时只给该目录加后缀。
     $outputBase = Join-Path $PSScriptRoot "dist/$name-Portable-win-x64"
     $output = $outputBase
@@ -55,15 +61,23 @@ try {
         $output = $outputBase + '-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff')
     }
     New-Item -ItemType Directory -Path $output | Out-Null
-    $options = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'false',
-        '-p:PublishTrimmed=false', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
-        '-o', $output)
+    $options = @('build', $project, '-c', 'Release')
     if ($NoRestore) { $options += '--no-restore' }
     & $dotnet @options
-    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败，退出码 $LASTEXITCODE" }
 
-    $edition = '轻量便携版需要 .NET Desktop Runtime 10 x64。 / This portable build requires .NET Desktop Runtime 10 x64.'
-    [IO.File]::WriteAllText((Join-Path $output $guideName), "$edition`n`n$instructions", [Text.UTF8Encoding]::new($false))
+    $build = Join-Path $PSScriptRoot 'src/FanTemp/bin/Release/net48'
+    foreach ($relative in $required) {
+        $source = Join-Path $build ($relative -replace '^resources/lib/', '')
+        $target = Join-Path $output $relative
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.File]::Copy($source, $target)
+    }
+    $lhm = Join-Path $env:NUGET_PACKAGES 'librehardwaremonitorlib/0.9.7-pre686/runtimes/win-x64/lib/net472/LibreHardwareMonitorLib.dll'
+    if ((Get-FileHash -LiteralPath (Join-Path $output 'resources/lib/LibreHardwareMonitorLib.dll')).Hash -ne
+        (Get-FileHash -LiteralPath $lhm).Hash) { throw '硬件库与 Windows x64 运行版本不一致。' }
+    [IO.File]::WriteAllText((Join-Path $output $guideName), $instructions, [Text.UTF8Encoding]::new($false))
+    $required += $guideName
 
     if ((Get-FileHash -LiteralPath (Join-Path $output $fpsFiles[0])).Hash -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
         throw 'PresentMon 2.6.1 x64 SHA-256 校验失败'
@@ -107,7 +121,7 @@ $sourceZip = Join-Path $release "$name-Source.zip"
 
 # 源码包只收录构建与测试输入，避免夹带参考仓库、个人配置、SDK 或编译结果。
 $sourceEntries = @(
-    'FanTemp.slnx', 'src/Directory.Build.props', 'build-portable.ps1', '.gitignore',
+    'FanTemp.sln', 'src/Directory.Build.props', 'src/FanTemp/App.config', 'build-portable.ps1', '.gitignore',
     'README.md', 'README.zh-CN.md', 'DEVELOPMENT.md', 'PORTABLE.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
     'docs/images/panel-zh.png', 'docs/images/fans-zh.png', 'docs/images/curve-zh.png',
     'docs/images/panel-en.png', 'docs/images/fans-en.png', 'docs/images/curve-en.png'
@@ -146,20 +160,17 @@ function New-FanTempArchive([string]$zipPath, [string]$base, [string]$prefix, [s
     finally { $check.Dispose() }
 }
 
-# 迁移旧的三包发布时，同版轻量包也要先验证，再随整套旧包归档。
+# 只归档同时具有程序包和源码包的完整版本。
 function Get-FanTempReleaseFiles {
     foreach ($app in Get-ChildItem -LiteralPath $release -File) {
-        if ($app.Name -notmatch '^(FanTemp-V\d+\.\d+(?:\.\d+)?)-Portable-win-x64(-\d{8}-\d{9})?\.zip$') { continue }
+        if ($app.Name -notmatch '^(FanTemp-V\d+\.\d+\.\d+)-Portable-win-x64\.zip$') { continue }
         $product = $Matches[1]
-        $suffix = $Matches[2]
-        $source = Join-Path $release "$product-Source$suffix.zip"
+        $source = Join-Path $release "$product-Source.zip"
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
-        $light = Join-Path $release "$product-FrameworkDependent-win-x64$suffix.zip"
         $files = @($app, (Get-Item -LiteralPath $source))
-        if (Test-Path -LiteralPath $light -PathType Leaf) { $files += Get-Item -LiteralPath $light }
         foreach ($file in $files) {
             if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "发布包是链接，停止替换 $file" }
-            $entry = if ($file.FullName -eq $source) { "$product-Source/FanTemp.slnx" } else { 'FanTemp/FanTemp.exe' }
+            $entry = if ($file.FullName -eq $source) { "$product-Source/src/FanTemp/FanTemp.csproj" } else { 'FanTemp/FanTemp.exe' }
             $zip = [IO.Compression.ZipFile]::OpenRead($file.FullName)
             try { if (!$zip.GetEntry($entry)) { throw "无法识别发布包，停止替换 $file" } }
             finally { $zip.Dispose() }

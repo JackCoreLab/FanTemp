@@ -18,7 +18,7 @@ namespace FanTemp
 
         private UILayout _layout;
         private bool _layoutDirty = true;
-        private string _lastLayoutSignature = "";
+        private int? _lastLayoutSignature;
 
         private List<GroupLayoutInfo> _groups = new();
         private List<Column> _hxColsHorizontal = new();
@@ -125,7 +125,7 @@ namespace FanTemp
             _form.BackColor = ThemeManager.ParseColor(t.Color.Background);
 
             _nextDue = 0;
-            _timer.Interval = Math.Clamp(_cfg.RefreshMs, 80, 250);
+            _timer.Interval = Numeric.Clamp(_cfg.RefreshMs, 80, 250);
             _form.Invalidate();
             _form.Update();
         }
@@ -192,15 +192,15 @@ namespace FanTemp
 
         private void ArmTimer()
         {
-            _timer.Interval = (int)Math.Clamp(_nextDue - Environment.TickCount64, 1, int.MaxValue);
+            _timer.Interval = (int)Numeric.Clamp(_nextDue - SystemClock.GetTickCount64(), 1, int.MaxValue);
             _timer.Start();
         }
 
         internal void RefreshVisiblePanel(int minimumSpacing = 250)
         {
             if (_disposed || _form.IsDisposed) return;
-            long now = Environment.TickCount64;
-            _nextDue = Math.Max(now, _lastStart + Math.Clamp(_cfg.RefreshMs, 80, minimumSpacing));
+            long now = SystemClock.GetTickCount64();
+            _nextDue = Math.Max(now, _lastStart + Numeric.Clamp(_cfg.RefreshMs, 80, minimumSpacing));
             if (!_timer.Enabled) return; // The running sample will rearm the timer.
             if (_nextDue <= now) Tick();
             else ArmTimer();
@@ -208,22 +208,30 @@ namespace FanTemp
 
         // Include one short follow-up after opening for measurements that need two samples.
         internal static int SampleInterval(int configured, bool starting) =>
-            Math.Clamp(configured, 80, starting ? 250 : int.MaxValue);
+            Numeric.Clamp(configured, 80, starting ? 250 : int.MaxValue);
 
         private async void Tick()
         {
             if (_disposed || !_timer.Enabled) return;
             _timer.Stop();
-            _lastStart = Environment.TickCount64;
+            _lastStart = SystemClock.GetTickCount64();
             // Visibility affects painting, never the sampling interval.
             _nextDue = NextRefresh(_nextDue, _lastStart, SampleInterval(_cfg.RefreshMs, _mon.Starting));
 
             try
             {
                 // Window state and the display cache stay on the UI thread.
-                bool showHardware = Application.OpenForms.OfType<src.UI.HardwareInfoForm>().Any(f => f.Visible);
-                bool readFans = showHardware || Application.OpenForms.OfType<src.UI.SettingsForm>().Any(f => f.ShowsFans);
-                bool sources = Application.OpenForms.OfType<src.UI.SettingsForm>().Any(f => f.ShowsSources);
+                bool showHardware = false, readFans = false, sources = false;
+                foreach (Form form in Application.OpenForms)
+                {
+                    if (form is src.UI.SettingsForm settings)
+                    {
+                        readFans |= settings.ShowsFans;
+                        sources |= settings.ShowsSources;
+                    }
+                    else if (form is src.UI.HardwareInfoForm { Visible: true }) showHardware = true;
+                }
+                readFans |= showHardware;
                 var (sample, readings) = await Task.Run(() => _mon.UpdateAll(readFans, sources, showHardware));
                 if (_disposed || _form.IsDisposed) return;
                 if (sample.Limits != null) HardwareCalibration.Accept(_cfg, sample.Limits);
@@ -247,9 +255,9 @@ namespace FanTemp
                 void UpdateItem(MetricItem? item)
                 {
                     if (item == null) return;
-                    if (item.Key.StartsWith("DASH.", StringComparison.Ordinal))
+                    if (item.DashboardKey is string key)
                     {
-                        item.TextValue = InfoService.Instance.GetValue(item.Key.Substring(5));
+                        item.TextValue = InfoService.Instance.GetValue(key);
                         return;
                     }
 
@@ -286,7 +294,7 @@ namespace FanTemp
                 // 只有当充电状态等导致样本变化时，才标记 Dirty
                 if (_cfg.HorizontalMode && _hxLayout != null)
                 {
-                    string currentLayoutSig = _hxLayout.GetLayoutSignature(_hxColsHorizontal);
+                    int currentLayoutSig = _hxLayout.GetLayoutSignature(_hxColsHorizontal);
                     if (currentLayoutSig != _lastLayoutSignature)
                     {
                         _lastLayoutSignature = currentLayoutSig;

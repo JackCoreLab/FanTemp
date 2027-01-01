@@ -129,7 +129,7 @@ namespace FanTemp.src.SystemServices.InfoService
             UpdateTimeInfo();
 
             // 2. Low Frequency: Network/Host (Based on interval)
-            long now = Environment.TickCount64;
+            long now = SystemClock.GetTickCount64();
             if (now - _lastUpdateTick > _currentInterval)
             {
                 _lastUpdateTick = now;
@@ -152,7 +152,7 @@ namespace FanTemp.src.SystemServices.InfoService
             }
 
             if (!_uptimeOffset.IsCompleted) return;
-            TimeSpan offset = _uptimeOffset.IsCompletedSuccessfully ? _uptimeOffset.Result : TimeSpan.Zero;
+            TimeSpan offset = _uptimeOffset.Status == TaskStatus.RanToCompletion ? _uptimeOffset.Result : TimeSpan.Zero;
             long minutes = SystemUptime.ElapsedMinutes(SystemUptime.Elapsed(), offset);
             bool chinese = LanguageManager.CurrentLang == "zh";
             if (minutes != _lastUptimeMinute || chinese != _uptimeChinese)

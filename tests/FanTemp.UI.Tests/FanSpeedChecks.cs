@@ -3,7 +3,7 @@ using System.Reflection;
 using LibreHardwareMonitor.Hardware;
 using FanTemp.src.SystemServices;
 
-static class FanSpeedChecks
+public static class FanSpeedChecks
 {
     public class ReadOnlyProxy : DispatchProxy
     {

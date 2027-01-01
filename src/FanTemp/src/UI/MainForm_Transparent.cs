@@ -56,6 +56,7 @@ namespace FanTemp
         public void StopAutoHideTimer() => _bizHelper.StopTimer();
         public void HideTrayIcon() => _bizHelper.SetTrayVisible(false);
         public void ShowTrayIcon() => _bizHelper.SetTrayVisible(true);
+        internal void RefreshTrayAnimation() => _bizHelper.RefreshTrayAnimation();
         public void RebuildMenus() => _bizHelper.RebuildMenus();
         public void ShowNotification(string title, string text, ToolTipIcon icon) => _bizHelper.ShowNotification(title, text, icon);
         
@@ -75,7 +76,7 @@ namespace FanTemp
         private TaskbarForm? _taskbar;
         internal bool PanelVisible => Visible && WindowState != FormWindowState.Minimized && _bizHelper?.IsHidden != true;
         internal bool TaskbarVisible => _taskbar?.Visible == true;
-        internal void RefreshTaskbarValues() => _taskbar?.Invalidate();
+        internal void RefreshTaskbarValues() => _taskbar?.RefreshValues();
 
         public void ToggleTaskbar(bool show)
         {

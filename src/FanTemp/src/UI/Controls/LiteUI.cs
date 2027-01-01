@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using FanTemp.src.Core; // 确保引用了 UIUtils
 using FanTemp.src.UI.SettingsPage;
@@ -286,28 +287,39 @@ namespace FanTemp.src.UI.Controls
     // 2. 交互组件
     // =======================================================================
 
+    public sealed class CueTextBox : TextBox
+    {
+        private const int EM_SETCUEBANNER = 0x1501;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, string text);
+
+        private string _placeholder = "";
+        public string PlaceholderText
+        {
+            get => _placeholder;
+            set
+            {
+                _placeholder = value;
+                if (IsHandleCreated) SendMessage(Handle, EM_SETCUEBANNER, IntPtr.Zero, value);
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (_placeholder.Length > 0) SendMessage(Handle, EM_SETCUEBANNER, IntPtr.Zero, _placeholder);
+        }
+    }
+
     // ★★★ [优化版] 下划线输入框：支持前置标签 ★★★
     public class LiteUnderlineInput : Panel
     {
-        public TextBox Inner;
+        public readonly CueTextBox Inner;
         private Label _lblUnit;   // 单位 (右侧)
         private Label _lblLabel;  // 标签 (左侧)
 
-        private const int EM_SETCUEBANNER = 0x1501;
-        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
-        private static extern Int32 SendMessage(IntPtr hWnd, int msg, int wParam, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string lParam);
-
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-        public string Placeholder
-        {
-            set
-            {
-                if (Inner != null && !Inner.IsDisposed)
-                {
-                    SendMessage(Inner.Handle, EM_SETCUEBANNER, 0, value);
-                }
-            }
-        }
+        public string Placeholder { set => Inner.PlaceholderText = value; }
 
         public LiteUnderlineInput(string text, string unit = "", string labelPrefix = "", int width = 160, Color? fontColor = null, HorizontalAlignment align = HorizontalAlignment.Left) 
         {
@@ -318,7 +330,7 @@ namespace FanTemp.src.UI.Controls
             this.Cursor = Cursors.IBeam;
 
             // 1. 创建并添加输入框 (垫底)
-            Inner = new TextBox {
+            Inner = new CueTextBox {
                 Text = text,
                 BorderStyle = BorderStyle.None,
                 Dock = DockStyle.Fill,

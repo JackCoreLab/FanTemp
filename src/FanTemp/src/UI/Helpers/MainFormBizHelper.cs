@@ -202,6 +202,8 @@ namespace FanTemp.src.UI.Helpers
             if (_tray.Visible) _tray.ShowBalloonTip(5000, title, text, icon);
         }
 
+        internal void RefreshTrayAnimation() => _trayAnimation.Refresh();
+
         public void SetTrayVisible(bool visible)
         {
             _tray.Visible = visible;

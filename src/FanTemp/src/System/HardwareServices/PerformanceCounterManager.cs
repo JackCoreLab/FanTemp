@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using LibreHardwareMonitor.Hardware.Cpu;
 
 namespace FanTemp.src.SystemServices
 {
@@ -31,7 +32,30 @@ namespace FanTemp.src.SystemServices
         /// </summary>
         private volatile bool _initialized;
         public bool IsInitialized => _initialized;
-        internal bool CpuReady => _cpu != null || _initialization.IsCompleted;
+        private volatile bool _cpuReady;
+        internal bool CpuReady => _cpuReady;
+
+        // Called under the hardware lock after Open. Reuse LHM's CPUID snapshot
+        // and publish both native baselines independently of named counter setup.
+        internal void UseCpu(GenericCpu? processor)
+        {
+            if (_cpuReady) return;
+            WindowsCpuCounters? cpu = null;
+            try
+            {
+                cpu = new WindowsCpuCounters(processor is { CpuId: [[var id, ..], ..] } ? id : null);
+                cpu.ReadLoad(null);
+                cpu.ReadClock();
+                _cpu = cpu;
+            }
+            catch (Exception ex)
+            {
+                // Optional CPU counters must not prevent the fan devices from opening.
+                cpu?.Dispose();
+                Debug.WriteLine($"[CPU counters] {ex.Message}");
+            }
+            _cpuReady = true;
+        }
 
         /// <summary>
         /// 异步初始化所有计数器。
@@ -43,11 +67,6 @@ namespace FanTemp.src.SystemServices
             {
                 try
                 {
-                    // Establish both native baselines before the (sometimes slow) category lookup.
-                    var cpu = new WindowsCpuCounters();
-                    cpu.ReadLoad(null);
-                    cpu.ReadClock();
-                    _cpu = cpu;
                     _cpuLoadCounter = CreateCounter("Processor Information", "% Processor Time", "_Total") ??
                                       CreateCounter("Processor", "% Processor Time", "_Total");
                     // A hybrid CPU has no single base clock for converting _Total performance percentages.
@@ -158,7 +177,7 @@ namespace FanTemp.src.SystemServices
                 read ??= totals.Read;
                 write ??= totals.Write;
             }
-            return DiskRates(read, write, Environment.TickCount64);
+            return DiskRates(read, write, SystemClock.GetTickCount64());
         }
 
         private static long? RawBytes(PerformanceCounter counter)
@@ -222,7 +241,7 @@ namespace FanTemp.src.SystemServices
             try
             {
                 var val = pc.NextValue();
-                return float.IsFinite(val) && val >= 0 ? val : null;
+                return Numeric.IsFinite(val) && val >= 0 ? val : null;
             }
             catch
             {

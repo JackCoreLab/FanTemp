@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -63,11 +64,6 @@ namespace FanTemp.src.Core
             lock (_ioLock)
             {
                 var loaded = TryLoadFile(_filePath) ?? TryLoadFile(_backupPath) ?? new HardwareHistoryData();
-                loaded.Points ??= new List<HardwareHistoryPoint>();
-                foreach (var point in loaded.Points)
-                {
-                    point.Values ??= new Dictionary<string, HardwareHistoryValue>();
-                }
                 lock (_dataLock)
                 {
                     Data = loaded;
@@ -221,14 +217,42 @@ namespace FanTemp.src.Core
             try
             {
                 if (!File.Exists(path)) return null;
-                string json = File.ReadAllText(path);
-                return JsonSerializer.Deserialize<HardwareHistoryData>(json);
+                using var file = File.OpenRead(path);
+                return ReadHistory(file);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[HardwareHistoryLogger] 读取硬件趋势失败: {path}, {ex.Message}");
                 return null;
             }
+        }
+
+        internal static HardwareHistoryData? ReadHistory(Stream file)
+        {
+            int first = file.ReadByte();
+            if (first < 0) return null;
+            file.Position = 0;
+
+            // FanTemp writes UTF-8. Only UTF-16 and UTF-32 BOMs need transcoding.
+            HardwareHistoryData? data;
+            if (first is 0xFF or 0xFE or 0x00)
+            {
+                using var reader = new StreamReader(file, Encoding.UTF8, true, 1024, leaveOpen: true);
+                data = JsonSerializer.Deserialize<HardwareHistoryData>(reader.ReadToEnd());
+            }
+            else
+            {
+                data = JsonSerializer.Deserialize<HardwareHistoryData>(file);
+            }
+
+            if (data == null) return null;
+            data.Points ??= new List<HardwareHistoryPoint>();
+            foreach (var point in data.Points)
+            {
+                if (point == null) return null;
+                point.Values ??= new Dictionary<string, HardwareHistoryValue>();
+            }
+            return data;
         }
 
         private static void FlushCurrentBucketUnsafe()
@@ -319,7 +343,7 @@ namespace FanTemp.src.Core
                 catch (Exception ex) { Debug.WriteLine($"[HardwareHistoryLogger] 写入备份失败: {ex.Message}"); }
             }
 
-            File.Move(_tempPath, _filePath, true);
+            PortablePaths.CommitFile(_tempPath, _filePath);
         }
 
         private static void CleanupTempFile()

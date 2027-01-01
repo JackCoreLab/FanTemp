@@ -96,7 +96,7 @@ namespace FanTemp.src.UI.Helpers
         // =================================================================
         public void StartFadeIn(double targetOpacity)
         {
-            targetOpacity = Math.Clamp(targetOpacity, 0.1, 1.0);
+            targetOpacity = Numeric.Clamp(targetOpacity, 0.1, 1.0);
             _ = Task.Run(async () =>
             {
                 try

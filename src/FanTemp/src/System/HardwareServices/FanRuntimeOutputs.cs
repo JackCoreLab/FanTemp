@@ -37,7 +37,7 @@ internal sealed class FanOutputs
     {
         float min = control.MinSoftwareValue;
         float max = control.MaxSoftwareValue;
-        if (!float.IsFinite(min) || !float.IsFinite(max) || min < 0 || max > 100 || max < min)
+        if (!Numeric.IsFinite(min) || !Numeric.IsFinite(max) || min < 0 || max > 100 || max < min)
             return (1, 0); // invalid bounds are never writable
         return ((int)Math.Ceiling(min), (int)Math.Floor(max));
     }
@@ -57,7 +57,7 @@ internal sealed class FanOutputs
             state = _channels[id] = new State(control);
         }
         var (min, max) = Limits(control);
-        int percent = Math.Clamp(decision.Percent.Value, min, max);
+        int percent = Numeric.Clamp(decision.Percent.Value, min, max);
         long sentAt = state.Current?.SentAt ?? now;
         if (state.Current?.Percent != percent || control.ControlMode != ControlMode.Software)
         {

@@ -1,48 +1,38 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>12.0</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PlatformTarget>x64</PlatformTarget>
+    <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>resources/assets/app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>FanTemp</Product>
     <Description>Hardware monitoring and fan control</Description>
-    <PublishTrimmed>false</PublishTrimmed>
-    <SatelliteResourceLanguages>de;es;fr;ja;ko;ru;zh-Hant;zh-Hans</SatelliteResourceLanguages>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre686" />
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
+    <PackageReference Include="System.Resources.Extensions" Version="10.0.7" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Numerics" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <ProjectReference Include="../FanTemp.FanControl/FanTemp.FanControl.csproj" />
     <InternalsVisibleTo Include="FanTemp.UI.Tests" />
     <EmbeddedResource Include="resources/assets/tray-*.ico" LogicalName="Tray.%(Filename)%(Extension)" />
     <Content Include="resources/lang/*.json;resources/themes/*.json;resources/plugins/*.json"
-             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+             CopyToOutputDirectory="PreserveNewest" />
     <Content Include="resources/PresentMon/PresentMon.exe;resources/PresentMon/LICENSE.txt;resources/PresentMon/THIRD_PARTY.txt"
-             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+             CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md" Link="resources/licenses/%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- Check the SDK's bundle inputs while the individual libraries are still available. -->
-  <Target Name="CheckFanTempBundle" BeforeTargets="GenerateSingleFileBundle"
-          Condition="'$(PublishSingleFile)' == 'true'">
-    <ItemGroup>
-      <_ExpectedBundleFile Include="FanTemp.dll;FanTemp.FanControl.dll;FanTemp.deps.json;FanTemp.runtimeconfig.json;LibreHardwareMonitorLib.dll;Mono.Posix.NETStandard.dll;MonoPosixHelper.dll;libMonoPosixHelper.dll" />
-    </ItemGroup>
-    <ItemGroup Condition="'$(SelfContained)' == 'true'">
-      <_WinFormsLanguage Include="$(SatelliteResourceLanguages)" />
-      <_ExpectedBundleFile Include="System.Private.CoreLib.dll;System.Windows.Forms.dll" />
-      <_ExpectedBundleFile Include="@(_WinFormsLanguage->'%(Identity)\System.Windows.Forms.resources.dll')" />
-    </ItemGroup>
-    <ItemGroup>
-      <_BundledFramework Include="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == 'System.Private.CoreLib.dll' or '%(FilesToBundle.RelativePath)' == 'System.Windows.Forms.dll'" />
-      <_ExpectedBundleFile Remove="@(FilesToBundle->'%(RelativePath)')" />
-    </ItemGroup>
-    <Error Condition="'@(_ExpectedBundleFile)' != ''" Text="Missing portable bundle inputs: @(_ExpectedBundleFile)" />
-    <Error Condition="'$(SelfContained)' != 'true' and '@(_BundledFramework)' != ''" Text="Unexpected runtime libraries in framework-dependent bundle: @(_BundledFramework)" />
-  </Target>
 </Project>

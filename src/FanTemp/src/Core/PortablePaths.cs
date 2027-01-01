@@ -11,4 +11,10 @@ internal static class PortablePaths
     internal static readonly string HardwareHistory = Path.Combine(DataDirectory, "HardwareHistory.json");
     internal static readonly string TrafficHistory = Path.Combine(DataDirectory, "TrafficHistory.json");
     internal static readonly string ErrorLog = Path.Combine(DataDirectory, "FanTemp_Error.log");
+
+    internal static void CommitFile(string temporary, string destination)
+    {
+        if (File.Exists(destination)) File.Replace(temporary, destination, null);
+        else File.Move(temporary, destination);
+    }
 }

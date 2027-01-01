@@ -28,12 +28,9 @@ namespace FanTemp.src.Plugins
         private readonly Dictionary<string, string> _configSnapshots = new();
         private readonly PluginExecutor _executor;
 
-        public event Action OnPluginSchemaChanged;
-
         private PluginManager()
         {
             _executor = new PluginExecutor();
-            _executor.OnSchemaChanged += () => OnPluginSchemaChanged?.Invoke();
         }
 
         public void LoadPlugins(string directoryPath)

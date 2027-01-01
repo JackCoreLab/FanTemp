@@ -84,10 +84,7 @@ namespace FanTemp.src.UI.SettingsPage
             // Always rebuild UI on show to prevent Handle creation issues with deeply nested controls
             // when switching back to this page.
             RebuildUI();
-            _isLoaded = true;
         }
-
-        private bool _isLoaded = false;
 
         private void RebuildUI()
         {
@@ -354,29 +351,15 @@ namespace FanTemp.src.UI.SettingsPage
 
                     foreach (var input in targetInputs)
                     {
-                        var val = targetVals.ContainsKey(input.Key) ? targetVals[input.Key] : input.DefaultValue;
+                        if (!targetVals.TryGetValue(input.Key, out var val)) val = input.DefaultValue;
                         
                         if (input.Type == "select" && input.Options != null)
                         {
-                            // Manual AddComboPair to capture item
                             var cmb = new LiteComboBox();
                             foreach (var opt in input.Options)
-                            {
-                                string label = "";
-                                string vOpt = "";
-                                
-                                // Reflection to get Label/Value (assuming dynamic/object)
-                                Type t = opt.GetType();
-                                var pLabel = t.GetProperty("Label");
-                                var pValue = t.GetProperty("Value");
-                                
-                                if (pLabel != null) label = pLabel.GetValue(opt)?.ToString();
-                                if (pValue != null) vOpt = pValue.GetValue(opt)?.ToString();
-                                
-                                cmb.AddItem(label, vOpt);
-                            }
+                                cmb.AddItem(opt.Label, opt.Value);
 
-                            cmb.SelectValue(targetVals.ContainsKey(input.Key) ? targetVals[input.Key] : input.DefaultValue);
+                            cmb.SelectValue(val);
                             
                             // Direct Binding: Update Model Immediately on Change (Memory Only)
                             cmb.Inner.SelectedIndexChanged += (s, e) => {
@@ -403,10 +386,7 @@ namespace FanTemp.src.UI.SettingsPage
                         else
                         {
                             // Manual AddInput to capture item
-                            var inputCtrl = new LiteUnderlineInput(
-                                targetVals.ContainsKey(input.Key) ? targetVals[input.Key] : input.DefaultValue, 
-                                "", "", 120, null, HorizontalAlignment.Center
-                            );
+                            var inputCtrl = new LiteUnderlineInput(val, "", "", 120, null, HorizontalAlignment.Center);
                             if (!string.IsNullOrEmpty(input.Placeholder)) inputCtrl.Placeholder = input.Placeholder;
 
                             // Direct Binding: Update Model Immediately on Change (Memory Only)

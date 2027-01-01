@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
-using System.Runtime.InteropServices; // ★★★ 新增：引用用于内存修剪的库
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.Hardware.Cpu;
 using FanTemp.src.Core;
 using System.Linq;
 using System.Threading;
@@ -89,7 +89,7 @@ namespace FanTemp.src.SystemServices
             _diskManager = new DiskManager();
             _fpsCounter = new FpsCounter(cfg.IsAnyEnabled("FPS"));
 
-            // ★★★ [修改] 2. 将 Manager 注入给 ValueProvider ★★★
+            Fans = new FanRuntime(_computer, _lock, ReloadComputerSafe);
             _valueProvider = new HardwareValueProvider(
                 _computer, 
                 cfg, 
@@ -99,9 +99,7 @@ namespace FanTemp.src.SystemServices
                 _fpsCounter, 
                 _perfCounterManager, 
                 _lock
-            );
-
-            Fans = new FanRuntime(_computer, _lock, ReloadComputerSafe);
+            ) { ReadTemperature = Fans.ReadTemperature };
             Instance = this;
             _perfCounterManager.InitializeAsync();
             Initialization = InitializeAsync();
@@ -165,7 +163,7 @@ namespace FanTemp.src.SystemServices
                     "DISK.Temp" => _diskManager.TemperatureDevice(_computer, preferredDevice, _cfg.LastAutoDisk),
                     _ => null
                 };
-                return SensorTemperature.Options(device);
+                return SensorTemperature.Options(device, Fans.ReadTemperature);
             }
             finally { Monitor.Exit(_lock); }
         }
@@ -266,7 +264,7 @@ namespace FanTemp.src.SystemServices
                         _valueProvider.PreCacheAllSensors(_sensorMap);
 
                     // Fast UI refresh rates must not hammer the motherboard controller.
-                    long now = Environment.TickCount64;
+                    long now = SystemClock.GetTickCount64();
                     pollBoard = (readFans || includeSources || requirements.NeedBoardFans || requirements.NeedMobo)
                         && BoardReadDue(now - _lastBoardRead);
                     if (pollBoard) _lastBoardRead = now;
@@ -274,7 +272,7 @@ namespace FanTemp.src.SystemServices
                     pollMemory = (requirements.NeedMem && !_valueProvider.SampleSystemMemory()) || showHardware;
                     bool pollDiskSpeed = requirements.NeedDiskSpeed && !_valueProvider.SampleSystemDisk();
                     _diskManager.ProcessUpdate(_computer, _cfg, requirements.NeedDisk || pollDiskSpeed, pollDiskSpeed,
-                        Environment.TickCount64);
+                        SystemClock.GetTickCount64());
 
                     devices = _computer.Hardware.ToArray();
                 }
@@ -343,12 +341,11 @@ namespace FanTemp.src.SystemServices
                     if (_disposed || generation != _hardwareGeneration) return (new FanReadings(), readings);
                     _valueProvider.CaptureMetrics(readings, requirements.ForceAll);
                     _valueProvider.CaptureFans(sample, includeSources);
-                    sample.Limits = _valueProvider.ReadLimits(Environment.TickCount64, requirements.NeedCpu || includeSources,
+                    sample.Limits = _valueProvider.ReadLimits(SystemClock.GetTickCount64(), requirements.NeedCpu || includeSources,
                         requirements.NeedGpu || includeSources);
                     if (Starting) _startupReadings = null;
                 }
                 
-                // 任务错峰执行 (调用 SystemOptimizer)
                 // A background refresh can cross several whole seconds at once.
                 for (long second = previousSecond + 1; second <= _secondsCounter; second++)
                     SystemOptimizer.RunMaintenanceTasks(second);
@@ -424,6 +421,12 @@ namespace FanTemp.src.SystemServices
 
         #region Private Helpers (Logic)
 
+        private void OpenComputer()
+        {
+            _computer.Open();
+            _perfCounterManager.UseCpu(_computer.Hardware.OfType<GenericCpu>().FirstOrDefault());
+        }
+
         private Task InitializeAsync()
         {
             _isOpening = true;
@@ -434,7 +437,7 @@ namespace FanTemp.src.SystemServices
                     lock (_lock)
                     {
                         if (_disposed) return;
-                        _computer.Open();
+                        OpenComputer();
                         try { PrepareFirstReadings(); }
                         catch (Exception ex) { Debug.WriteLine($"[Monitor] Preview unavailable: {ex.Message}"); }
 
@@ -450,7 +453,7 @@ namespace FanTemp.src.SystemServices
                         Fans.Opened();
                     }
 
-                    // 首轮缓存就绪后再做历史记录禁用和内存整理，避免延后第一屏数据。
+                    // 首轮缓存就绪后再禁用硬件库的历史记录，避免延后首屏数据。
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(3000);
@@ -460,10 +463,6 @@ namespace FanTemp.src.SystemServices
                             if (_disposed) return;
                             DisableSensorHistory();
                         }
-
-                        // 优化 T1：启动后大扫除
-                        GC.Collect(2, GCCollectionMode.Forced, true, true);
-                        SystemOptimizer.TrimWorkingSet();
                     });
                 }
                 catch (Exception ex)
@@ -574,14 +573,14 @@ namespace FanTemp.src.SystemServices
         private void UpdateTiming()
         {
             long now = Stopwatch.GetTimestamp();
-            double timeDelta = Stopwatch.GetElapsedTime(_lastMaintenanceTick, now).TotalSeconds;
+            double timeDelta = (now - _lastMaintenanceTick) / (double)Stopwatch.Frequency;
             _lastMaintenanceTick = now;
             if (timeDelta > 5.0) timeDelta = 0; // 防止休眠唤醒后的数据突刺
 
             // ★★★ [智能处理] 刷新率自适应逻辑 ★★★
             // 无论 UpdateAll 是 300ms 调一次还是 2s 调一次，
             // 我们都将时间累加，直到凑满 1秒，才增加 _secondsCounter。
-            // 这样后续的 % 60, % 600 逻辑就是基于"真实时间"，而非"调用次数"。
+            // 让流量保存周期与刷新间隔无关。
             _secondAccumulator += timeDelta;
             while (_secondAccumulator >= 1.0)
             {
@@ -659,7 +658,7 @@ namespace FanTemp.src.SystemServices
                     _computer.Close();
                     
                     EnableRemainingDevices(enableControllers);
-                    _computer.Open();
+                    OpenComputer();
                     WarmUpMotherboardSensors();
                     WarmUpBatterySensors();
 
@@ -668,10 +667,6 @@ namespace FanTemp.src.SystemServices
                     _valueProvider.PreCacheAllSensors(_sensorMap);
                     Fans.Opened();
                 }
-
-                // 4. 优化 T1：重置后再次修剪内存
-                GC.Collect();
-                SystemOptimizer.TrimWorkingSet();
             }
             catch (Exception ex)
             {

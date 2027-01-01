@@ -13,7 +13,9 @@ internal sealed class TrayFanAnimation : IDisposable
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 100 };
     private readonly Icon[] _frames = new Icon[FrameCount];
     private int _index;
+    private bool _enabled;
     private bool _unavailable;
+    internal bool IsRunning => _timer.Enabled;
 
     internal TrayFanAnimation(Action<Icon> display, Func<bool> controlEnabled)
     {
@@ -34,14 +36,22 @@ internal sealed class TrayFanAnimation : IDisposable
 
     internal void SetEnabled(bool enabled)
     {
-        if (_unavailable || _timer.Enabled == enabled) return;
-        _index = 0;
+        if (_enabled == enabled) return;
+        _enabled = enabled;
         if (!enabled)
         {
             _timer.Stop();
+            _index = 0;
             _display(StaticIcon);
             return;
         }
+        Refresh();
+    }
+
+    // The existing fan observer resumes the timer when control becomes active.
+    internal void Refresh()
+    {
+        if (!_enabled || _unavailable || _timer.Enabled || !_controlEnabled()) return;
         if (_frames[1] == null)
         {
             try
@@ -62,7 +72,11 @@ internal sealed class TrayFanAnimation : IDisposable
 
     private void Advance()
     {
-        if (!_controlEnabled()) return;
+        if (!_controlEnabled())
+        {
+            _timer.Stop();
+            return;
+        }
         _display(_frames[_index]);
         _index = (_index + 1) % FrameCount;
     }

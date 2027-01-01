@@ -14,7 +14,20 @@ namespace FanTemp.src.SystemServices
         public static bool Has(string source, string sub)
         {
             if (string.IsNullOrEmpty(source) || string.IsNullOrEmpty(sub)) return false;
-            return source.AsSpan().Contains(sub.AsSpan(), StringComparison.OrdinalIgnoreCase);
+            return source.IndexOf(sub, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Windows CPU and GPU counter names contain unsigned decimal indices.
+        internal static bool TryIndex(ReadOnlySpan<char> text, out uint value)
+        {
+            value = 0;
+            foreach (char c in text)
+            {
+                uint digit = (uint)(c - '0');
+                if (digit > 9 || value > (uint.MaxValue - digit) / 10) return false;
+                value = value * 10 + digit;
+            }
+            return !text.IsEmpty;
         }
 
         /// <summary>
@@ -65,7 +78,7 @@ namespace FanTemp.src.SystemServices
             if (arc < 0) return false;
             // 只匹配 Arc 后面的型号，如 A770、B580、Pro A40，不能匹配 Arc 本身。
             for (int i = arc + 3; i + 2 < name.Length; i++)
-                if (name[i] == ' ' && name[i + 1] is 'A' or 'a' or 'B' or 'b' && char.IsAsciiDigit(name[i + 2]))
+                if (name[i] == ' ' && name[i + 1] is 'A' or 'a' or 'B' or 'b' && name[i + 2] is >= '0' and <= '9')
                     return true;
             return false;
         }

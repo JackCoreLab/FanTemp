@@ -2,6 +2,7 @@ using FanTemp.src.Core;
 using FanTemp.src.UI.Helpers;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using static FanTemp.src.UI.Helpers.NativeMethods;
@@ -22,8 +23,9 @@ namespace FanTemp
         private HorizontalLayout _layout;
         private List<Column>? _cols;
         private ContextMenuStrip? _currentMenu;
-        private DateTime _lastFindHandleTime = DateTime.MinValue;
-        private string _lastLayoutSignature = "";
+        private long _nextHandleSearch;
+        private bool _valuesRefreshed;
+        private int? _lastLayoutSignature;
         private readonly TaskbarTooltipHelper _tooltipHelper;
         
         // 公开属性
@@ -35,7 +37,6 @@ namespace FanTemp
         private const int WM_RBUTTONDOWN = 0x0204;
         private const int WM_RBUTTONUP = 0x0205;
         private const int WM_LBUTTONDBLCLK = 0x0203;
-        private bool _isWin11;
 
         public TaskbarForm(Settings cfg, UIController ui, MainForm mainForm)
         {
@@ -43,8 +44,6 @@ namespace FanTemp
             _ui = ui;
             _mainForm = mainForm;
             TargetDevice = _cfg.TaskbarMonitorDevice;
-
-            _isWin11 = Environment.OSVersion.Version >= new Version(10, 0, 22000);
 
             // 初始化组件
             _winHelper = new TaskbarWinHelper(this);
@@ -57,14 +56,7 @@ namespace FanTemp
             TopMost = false;
             DoubleBuffered = true;
 
-            ReloadLayout();
-
-            _bizHelper.CheckTheme(true);
-            _bizHelper.FindHandles();
-            
-            _bizHelper.AttachToTaskbar();
-            _winHelper.ApplyLayeredStyle(_bizHelper.TransparentKey, _cfg.TaskbarClickThrough);
-
+            _layout = new HorizontalLayout(ThemeManager.Current, 300, LayoutMode.Taskbar, _cfg);
             _timer.Interval = Math.Max(_cfg.RefreshMs, 60);
             _timer.Tick += (_, __) => Tick();
             _timer.Start();
@@ -72,28 +64,15 @@ namespace FanTemp
             // 鼠标悬浮提示初始化
             _tooltipHelper = new TaskbarTooltipHelper(this, _cfg, _ui);
 
-            Tick();
+            Tick(force: true);
         }
 
         public void ReloadLayout()
         {
             _layout = new HorizontalLayout(ThemeManager.Current, 300, LayoutMode.Taskbar, _cfg);
-            _lastLayoutSignature = ""; // 重置签名，强制重算
-            _winHelper.ApplyLayeredStyle(_bizHelper.TransparentKey, _cfg.TaskbarClickThrough);
-            _bizHelper.CheckTheme(true);
-
-            // 更新悬浮窗模式 (支持热切换)
-            _tooltipHelper?.ReloadMode();
-
-            // 注意：这里仍然可能因为 _cols 为空而暂时不 Build，
-            // 但随后的 Tick 会在获取到新数据后自动 Build
-            if (_cols != null && _cols.Count > 0)
-            {
-                _layout.Build(_cols, _bizHelper.Height);
-                Width = _layout.PanelWidth;
-                _bizHelper.UpdatePlacement(Width);
-            }
-            Invalidate();
+            _timer.Interval = Math.Max(_cfg.RefreshMs, 60);
+            _tooltipHelper.ReloadMode();
+            Tick(force: true);
         }
 
         protected override void Dispose(bool disposing)
@@ -169,63 +148,55 @@ namespace FanTemp
             }
         }
 
-        private void Tick()
+        private void Tick(bool force = false)
         {
-            // [Fix] 周期性检查句柄，防止 Explorer 重启后句柄失效
-            // 优化：仅在重试期或句柄无效时调用 FindHandles，且限制调用频率
-            bool isHandleInvalid = !_bizHelper.IsTaskbarValid();
-            
-            // 如果处于重试期，或者句柄无效且距离上次查找超过2秒(防止无Explorer时高频空转)
-            if (isHandleInvalid && (DateTime.Now - _lastFindHandleTime).TotalSeconds > 2)
+            long now = Stopwatch.GetTimestamp();
+            if (!_bizHelper.IsTaskbarValid() && now >= _nextHandleSearch)
             {
-                _bizHelper.FindHandles();
-                _lastFindHandleTime = DateTime.Now;
+                _nextHandleSearch = now + 2 * Stopwatch.Frequency;
+                _bizHelper.AttachToTaskbar();
+                force |= _bizHelper.IsTaskbarValid();
             }
 
-            if (Math.Abs(Environment.TickCount) % 5000 < _cfg.RefreshMs) _bizHelper.CheckTheme();
+            var previousSize = _bizHelper.Rect.Size;
+            _bizHelper.UpdateTaskbarRect();
+            force |= previousSize != _bizHelper.Rect.Size;
+            _bizHelper.RefreshShell(now, force);
 
-            // [Fix Part 1] 防空数据保护
-            // 使用临时变量接收，先判断数据有效性，再赋值给成员变量 _cols
-            // 防止在 UI 重建期间(RebuildLayout)获取到空列表导致任务栏闪烁或清空
-            var nextCols = _ui.GetTaskbarColumns();
-            if (nextCols == null || nextCols.Count == 0) return;
-            
-            _cols = nextCols; // 确认有效后再更新引用
+            // 采样完成时已经刷新。未收到通知时仍检查插件、列重建等变化。
+            if (force) _lastLayoutSignature = null;
+            if (force || !_valuesRefreshed || !ReferenceEquals(_cols, _ui.GetTaskbarColumns()))
+                UpdateColumns();
+            _valuesRefreshed = false;
+            if (_cols == null || _cols.Count == 0) return;
+            _bizHelper.UpdatePlacement(Width);
+            _tooltipHelper.UpdateContent();
+        }
 
-            _bizHelper.UpdateTaskbarRect(); 
-            
-            // [Fix Part 2] 布局变更检测
+        internal void RefreshValues()
+        {
+            var previousSize = Size;
+            UpdateColumns();
+            _valuesRefreshed = true;
+            if (Size != previousSize) _bizHelper.UpdatePlacement(Width);
+        }
+
+        private void UpdateColumns()
+        {
+            var next = _ui.GetTaskbarColumns();
+            if (next == null || next.Count == 0) return;
+            int signature = _layout.GetLayoutSignature(next);
+            if (ReferenceEquals(_cols, next) && signature == _lastLayoutSignature) return;
+            _cols = next;
+            _lastLayoutSignature = signature;
             if (_bizHelper.IsVertical())
-            {
-                // 垂直模式逻辑简单且无测量开销，直接重算即可
                 _bizHelper.BuildVerticalLayout(_cols);
-                _lastLayoutSignature = "vertical";
-            }
             else
             {
-                // [优化] 智能判断更新条件
-                // 1. 必须检查：如果列表是新生成的（坐标还没算过，Bounds为空），必须重算！
-                // 这解决了“主界面显隐导致任务栏消失”的问题
-                bool isUninitialized = (_cols.Count > 0 && _cols[0].Bounds.IsEmpty);
-
-                // 2. 常规检查：如果内容长度/结构变了（签名变了），也要重算
-                string currentSig = _layout.GetLayoutSignature(_cols) + "_" + _bizHelper.Height;
-                bool isContentChanged = (currentSig != _lastLayoutSignature);
-
-                if (isUninitialized || isContentChanged)
-                {
-                    _layout.Build(_cols, _bizHelper.Height);
-                    Width = _layout.PanelWidth;
-                    Height = _bizHelper.Height;
-                    
-                    _lastLayoutSignature = currentSig;
-                }
+                _layout.Build(_cols, _bizHelper.Height);
+                Width = _layout.PanelWidth;
+                Height = _bizHelper.Height;
             }
-            
-            _bizHelper.UpdatePlacement(Width);
-            
-            _tooltipHelper.UpdateContent();
-
             Invalidate();
         }
 

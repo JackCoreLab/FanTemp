@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics.X86;
 
 namespace FanTemp.src.SystemServices;
 
@@ -9,7 +7,7 @@ namespace FanTemp.src.SystemServices;
 // the Windows core and cache masks use processor-group-local bit numbers.
 internal sealed class CpuClockTopology
 {
-    internal readonly Dictionary<string, int> Instances = new(StringComparer.Ordinal) { ["_Total"] = 0 };
+    internal readonly Dictionary<(uint Node, int Ordinal), int> Instances = new() { [(0, -1)] = 0 };
     internal readonly Dictionary<string, int[]> Groups = new(StringComparer.Ordinal);
 
     internal string[] Available(WindowsCpuCounters.ClockPoint?[] first)
@@ -21,7 +19,7 @@ internal sealed class CpuClockTopology
     [DllImport("kernel32.dll")]
     private static extern bool GetLogicalProcessorInformationEx(int relationship, [Out] byte[]? data, ref uint length);
 
-    internal static CpuClockTopology Read()
+    internal static CpuClockTopology Read(bool intel)
     {
         const int relationAll = 0xffff;
         uint size = 0;
@@ -29,8 +27,24 @@ internal sealed class CpuClockTopology
         if (size == 0 || size > 4 * 1024 * 1024 || !Environment.Is64BitProcess) return new();
         var data = new byte[size];
         if (!GetLogicalProcessorInformationEx(relationAll, data, ref size) || size > data.Length) return new();
-        var vendor = X86Base.IsSupported ? X86Base.CpuId(0, 0) : default;
-        return Parse(data.AsSpan(0, (int)size), vendor is (_, 0x756e6547, 0x6c65746e, 0x49656e69)); // GenuineIntel
+        return Parse(data.AsSpan(0, (int)size), intel);
+    }
+
+    internal bool TrySlot(ReadOnlySpan<char> name, out int slot)
+    {
+        slot = 0;
+        if (name.SequenceEqual("_Total".AsSpan())) return true;
+        int comma = name.IndexOf(',');
+        return comma > 0 && HardwareRules.TryIndex(name[..comma], out uint node) &&
+            HardwareRules.TryIndex(name[(comma + 1)..], out uint ordinal) && ordinal <= int.MaxValue &&
+            Instances.TryGetValue((node, (int)ordinal), out slot);
+    }
+
+    private static int FirstBit(ulong mask)
+    {
+        int bit = 0;
+        while ((mask & 1) == 0) { mask >>= 1; bit++; }
+        return bit;
     }
 
     internal static CpuClockTopology Parse(ReadOnlySpan<byte> data, bool intel)
@@ -42,7 +56,7 @@ internal sealed class CpuClockTopology
         while (!data.IsEmpty)
         {
             if (data.Length < 8) return new();
-            int relation = BitConverter.ToInt32(data), length = BitConverter.ToInt32(data[4..]);
+            int relation = MemoryMarshal.Read<int>(data), length = MemoryMarshal.Read<int>(data[4..]);
             if (length < 8 || length > data.Length) return new();
             var row = data[..length];
             data = data[length..];
@@ -51,13 +65,13 @@ internal sealed class CpuClockTopology
             int offset = relation == cache ? 40 : 32;
             if (length < offset + 16) return new();
             if (relation == cache && row[8] != 3) continue;
-            int count = BitConverter.ToUInt16(row[(offset - 2)..]);
+            int count = MemoryMarshal.Read<ushort>(row[(offset - 2)..]);
             if (count == 0 && relation != core) count = 1; // Legacy single-mask layout.
             if (count > (length - offset) / 16 || (relation == core && count != 1)) return new();
             for (int i = 0; i < count; i++, offset += 16)
             {
-                ulong mask = BitConverter.ToUInt64(row[offset..]);
-                ushort group = BitConverter.ToUInt16(row[(offset + 8)..]);
+                ulong mask = MemoryMarshal.Read<ulong>(row[offset..]);
+                ushort group = MemoryMarshal.Read<ushort>(row[(offset + 8)..]);
                 if (relation == core)
                 {
                     if (mask == 0) return new();
@@ -66,7 +80,7 @@ internal sealed class CpuClockTopology
                 else if (relation == cache) l3[group] = l3.GetValueOrDefault(group) | mask;
                 else
                 {
-                    var key = (BitConverter.ToUInt32(row[8..]), group);
+                    var key = (MemoryMarshal.Read<uint>(row[8..]), group);
                     nodes[key] = nodes.GetValueOrDefault(key) | mask;
                 }
             }
@@ -83,7 +97,7 @@ internal sealed class CpuClockTopology
         {
             string kind = efficiency == top ? "P" : splitLowPower && (mask & l3.GetValueOrDefault(group)) == 0 ? "LP" : "E";
             for (ulong bits = mask; bits != 0; bits &= bits - 1)
-                if (!types.TryAdd((group, BitOperations.TrailingZeroCount(bits)), kind)) return new();
+                if (!types.TryAdd((group, FirstBit(bits)), kind)) return new();
         }
         var groups = new Dictionary<string, List<int>> { ["P"] = [], ["E"] = [], ["LP"] = [] };
         foreach (var node in nodes.GroupBy(n => n.Key.Node))
@@ -92,10 +106,12 @@ internal sealed class CpuClockTopology
             foreach (var (key, mask) in node)
                 for (ulong bits = mask; bits != 0; bits &= bits - 1)
                 {
-                    if (!types.Remove((key.Group, BitOperations.TrailingZeroCount(bits)), out string? kind)) return new();
+                    var coreKey = (key.Group, FirstBit(bits));
+                    if (!types.TryGetValue(coreKey, out string kind)) return new();
+                    types.Remove(coreKey);
                     int slot = result.Instances.Count;
                     groups[kind].Add(slot);
-                    result.Instances.Add($"{node.Key},{ordinal++}", slot);
+                    result.Instances.Add((node.Key, ordinal++), slot);
                 }
         }
         if (types.Count != 0) return new();

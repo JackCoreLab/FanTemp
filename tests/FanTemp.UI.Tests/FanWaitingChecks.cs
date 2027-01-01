@@ -22,7 +22,9 @@ static partial class Program
         draft.Fans.Enabled = true;
         draft.Fans.Profiles[0].Channels.Add(new() { Id = "cpu", Mode = FanMode.Fixed, FixedPercent = 50 });
 
-        using var host = new Panel { Size = new Size(638, 570) };
+        // Match the font inherited from SettingsForm instead of the system dialog font.
+        using var font = UIFonts.Regular(9);
+        using var host = new Panel { Size = new Size(638, 570), Font = font };
         using var page = new FanPage(() => snapshot, () =>
             [new(cpu.Name, 1200, "cpu", true, 62), new("Mock board · Fan #2", 0, "case", true, 70)]);
         host.Controls.Add(page);
@@ -32,8 +34,9 @@ static partial class Program
 
         var state = Walk(page).OfType<Label>().Single(label => label.Text == "●  " + T("WaitingTemp"));
         var reason = FanLabels.Waiting(snapshot);
-        Check(!state.Text.Contains("Fan.WaitingTemp") && TextRenderer.MeasureText(state.Text, state.Font).Width <= state.Width &&
-              Walk(page).OfType<LiteCheck>().Single(c => c.Text == T("Enable")).Checked &&
+        Check(!state.Text.Contains("Fan.WaitingTemp") && TextRenderer.MeasureText(state.Text, state.Font).Width <= state.Width,
+              $"localized waiting status fits the settings header in {lang}");
+        Check(Walk(page).OfType<LiteCheck>().Single(c => c.Text == T("Enable")).Checked &&
               Walk(page).Any(c => c.Text == reason && c.ForeColor == state.ForeColor) &&
               reason.Contains("CPU Package") && reason.Contains("Fan #1"), $"waiting preserves enabled state and identifies source in {lang}");
 
@@ -45,10 +48,10 @@ static partial class Program
         Check(!state.Text.Contains("Fan.PartialWaiting") && TextRenderer.MeasureText(state.Text, state.Font).Width <= state.Width &&
             Walk(page).Count(c => c.Text == T("WaitingTemp")) == 1 && !Walk(page).Any(c => c.Text == "62%"),
             $"only the affected channel waits and clears its duty in {lang}");
-        var duty = Walk(page).OfType<Label>().Single(c => c.Text == $"{T("Live")} 50%\n{T("Readback")} 0%");
-        Check(!duty.Text.Contains("Fan.Readback") && Walk(page).Any(c => c.Text == "0 RPM") &&
-              duty.Text.Split('\n').All(line => TextRenderer.MeasureText(line, duty.Font).Width <= duty.Width),
-              $"reported zero duty and RPM remain separate from the command in {lang}");
+        var duty = Walk(page).OfType<Label>().Single(c => c.Text == "0%");
+        Check(duty.Visible && duty.Parent!.Controls.Cast<Control>().Any(c => c.Text == "0 RPM") &&
+              TextRenderer.MeasureText(duty.Text, duty.Font).Width <= duty.Width,
+              $"reported zero duty appears beside zero RPM in {lang}");
 
         Button OpenFixed(string name)
         {
@@ -57,8 +60,9 @@ static partial class Program
             return Walk(page).OfType<Button>().Single(b => b.Text == T("Test") + " · 5 s");
         }
         Check(OpenFixed("Fan #2").Enabled && !Walk(page).Any(c => c.Text == reason) &&
-              Walk(page).Any(c => c.Text.Contains(T("Readback") + " 0%") && c.Text.Contains(T("Live") + " 50%")),
-              $"other channels stay available for testing and show readback in {lang}");
+              Walk(page).Any(c => c.Text == "0%" && c.Parent!.Controls.Cast<Control>().Any(s => s.Text == "0 RPM")) &&
+              Walk(page).Any(c => c.Text == $"{T("Preview")}  50%"),
+              $"editor separates the measured percentage from the preview in {lang}");
         Walk(page).OfType<Button>().Single(b => b.Text == "‹  " + T("Back")).PerformClick();
         Application.DoEvents();
         var test = OpenFixed("Fan #1");

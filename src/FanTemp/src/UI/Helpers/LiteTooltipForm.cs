@@ -60,7 +60,7 @@ namespace FanTemp.src.UI.Helpers
             _theme = theme;
             _scale = scale;
             _isBold = isBold;
-            this.Opacity = Math.Clamp(opacity, 0.1, 1.0);
+            this.Opacity = Numeric.Clamp(opacity, 0.1, 1.0);
 
             // 同步主题颜色
             if (_theme != null)
@@ -101,7 +101,7 @@ namespace FanTemp.src.UI.Helpers
             int b = (int)(fg.B * alpha + bg.B * invAlpha);
 
             // 确保结果不透明 (防止与窗体底色 Black 再次混合)
-            return Color.FromArgb(255, Math.Clamp(r, 0, 255), Math.Clamp(g, 0, 255), Math.Clamp(b, 0, 255));
+            return Color.FromArgb(255, Numeric.Clamp(r, 0, 255), Numeric.Clamp(g, 0, 255), Numeric.Clamp(b, 0, 255));
         }
 
         private int S(int val) => (int)(val * _scale);

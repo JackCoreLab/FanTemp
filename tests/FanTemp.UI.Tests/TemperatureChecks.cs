@@ -55,6 +55,13 @@ internal static class TemperatureChecks
             Temp("Core Max", 81, index: 3), Temp("Core Average", 69, index: 4),
             Temp("Core #1 Distance to TjMax", 42), Temp("CPU Package", 3000, SensorType.Clock));
         var cpuOptions = SensorTemperature.Options(processor);
+        check(SensorTemperature.DefaultSource(processor) == package &&
+              SensorTemperature.DefaultSource(Device(HardwareType.Cpu, little, Temp("Core #1", 92))) == null &&
+              SensorTemperature.DefaultSource(Device(HardwareType.Cpu, package, Temp("CPU Package", 45))) == null,
+            "recommend a stable CPU sensor, never guess between individual cores or duplicate packages");
+        var die = Temp("Core (Tdie)", 44);
+        check(SensorTemperature.DefaultSource(Device(HardwareType.Cpu, Temp("Core (Tctl)", 62), die)) == die,
+            "fan and panel use the same AMD die priority");
         check(cpuOptions.Count == 5 && cpuOptions.Single(o => o.Value == SensorTemperature.MaxCore).Label == "Core Max · 81 °C" &&
             cpuOptions.All(o => !o.Label.Contains("TjMax")), "one max core option, exclude offsets and non-temperature sensors");
         var highest = SensorTemperature.Select(processor, SensorTemperature.MaxCore);
@@ -86,6 +93,10 @@ internal static class TemperatureChecks
             Temp("GPU Memory Junction", 92, device: "gpu-nvidia", index: 2));
         var memory = SensorTemperature.Options(nvidia).Single(o => o.Label.StartsWith("GPU Memory")).Value;
         var amd = Device(HardwareType.GpuAmd, Temp("GPU Memory Junction", 65, device: "gpu-amd", index: 2));
+        check(SensorTemperature.DefaultSource(nvidia) == nvidia.Sensors[0] &&
+              SensorTemperature.DefaultSource(amd) == null &&
+              SensorTemperature.DefaultSource(Device(HardwareType.GpuAmd, Temp("GPU Hot Spot", 80))) == null,
+              "only GPU Core is automatically offered for a graphics card");
         check(SensorTemperature.Selected(SensorTemperature.Select(nvidia, memory)) == 92 &&
             SensorTemperature.Selected(SensorTemperature.Select(amd, memory)) == null,
             "matching sensor name and index on another GPU cannot replace the chosen input");

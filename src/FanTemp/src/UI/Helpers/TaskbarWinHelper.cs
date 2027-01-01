@@ -300,16 +300,25 @@ namespace FanTemp.src.UI.Helpers
             return false;
         }
 
-        public static bool IsCenterAligned()
+        internal static bool NeedsWidgetsWidth(bool centered, bool alignLeft, object? widgets) =>
+            (!centered || alignLeft) && widgets is int enabled && enabled != 0;
+
+        internal static (bool Centered, int WidgetWidth) ReadLayoutSettings(bool alignLeft)
         {
-            if (Environment.OSVersion.Version.Major < 10 || Environment.OSVersion.Version.Build < 22000) 
-                return false;
+            bool centered = false;
             try
             {
                 using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
-                return ((int)(key?.GetValue("TaskbarAl", 1) ?? 1)) == 1;
+                centered = (key?.GetValue("TaskbarAl", 1) ?? 1) is 1;
+                if (!NeedsWidgetsWidth(centered, alignLeft, key?.GetValue("TaskbarDa"))) return (centered, 0);
+                var packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
+                if (Directory.EnumerateDirectories(packages, "MicrosoftWindows.Client.WebExperience*").Any())
+                    return (centered, 150 * GetTaskbarDpi() / 96);
             }
-            catch { return false; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (System.Security.SecurityException) { }
+            return (centered, 0);
         }
 
         public static int GetTaskbarDpi()
@@ -320,27 +329,6 @@ namespace FanTemp.src.UI.Helpers
                 try { return (int)GetDpiForWindow(taskbar); } catch { }
             }
             return 96;
-        }
-
-        public static int GetWidgetsWidth()
-        {
-            int dpi = GetTaskbarDpi();
-            if (_isWin11)
-            {
-                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                string pkg = Path.Combine(local, "Packages");
-                bool hasWidgetPkg = false;
-                try { hasWidgetPkg = Directory.GetDirectories(pkg, "MicrosoftWindows.Client.WebExperience*").Any(); } catch {}
-                
-                if (!hasWidgetPkg) return 0;
-
-                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
-                if (key == null) return 0;
-
-                object? val = key.GetValue("TaskbarDa");
-                if (val is int i && i != 0) return 150 * dpi / 96;
-            }
-            return 0;
         }
 
         public static void ActivateWindow(IntPtr handle) => SetForegroundWindow(handle);

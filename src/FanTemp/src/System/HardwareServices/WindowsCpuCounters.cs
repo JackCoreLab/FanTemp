@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics.X86;
+using LibreHardwareMonitor.Hardware.Cpu;
 using Microsoft.Win32.SafeHandles;
 
 namespace FanTemp.src.SystemServices;
@@ -11,20 +11,22 @@ namespace FanTemp.src.SystemServices;
 internal sealed class WindowsCpuCounters : IDisposable
 {
     private readonly ulong[] _idle = new ulong[64];
-    private readonly double _tscHz = InvariantTscRate();
+    private readonly double _tscHz;
     private long _at;
     private uint _threads;
     private ulong _idleTotal;
     private readonly SafeFileHandle? _clock;
-    private readonly CpuClockTopology _topology = CpuClockTopology.Read();
+    private readonly CpuClockTopology _topology;
     private readonly byte[] _data;
     private ClockPoint?[] _current, _previous;
     private long _clockAt;
     private string[]? _options;
     internal IReadOnlyList<string> ClockOptions => _options ?? [];
 
-    internal WindowsCpuCounters()
+    internal WindowsCpuCounters(CpuId? id)
     {
+        _tscHz = InvariantTscRate(id);
+        _topology = CpuClockTopology.Read(id?.Vendor == Vendor.Intel);
         int slots = _topology.Instances.Count;
         _clock = OpenClock(slots > 1 ? "*" : "_Total");
         _current = new ClockPoint?[slots];
@@ -35,13 +37,12 @@ internal sealed class WindowsCpuCounters : IDisposable
 
     // CPUID.15 gives the TSC/crystal ratio, independent of P/E core turbo clocks.
     // Never infer this denominator from a core's nominal or current MHz.
-    private static double InvariantTscRate()
+    private static double InvariantTscRate(CpuId? id)
     {
-        if (!X86Base.IsSupported || X86Base.CpuId(0, 0).Eax < 0x15 ||
-            (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax < 0x80000007 ||
-            (X86Base.CpuId(unchecked((int)0x80000007), 0).Edx & (1 << 8)) == 0)
+        if (id == null || id.Data.GetLength(0) <= 0x15 || id.ExtData.GetLength(0) <= 7 ||
+            (id.ExtData[7, 3] & (1 << 8)) == 0)
             return 0;
-        var (denominator, numerator, crystalHz, _) = X86Base.CpuId(0x15, 0);
+        uint denominator = id.Data[0x15, 0], numerator = id.Data[0x15, 1], crystalHz = id.Data[0x15, 2];
         return denominator > 0 && numerator > 0 && crystalHz > 0
             ? (double)crystalHz * numerator / denominator : 0;
     }
@@ -75,7 +76,7 @@ internal sealed class WindowsCpuCounters : IDisposable
             for (int i = 0; i < count; i++) total = unchecked(total + _idle[i]);
         }
         long now = Stopwatch.GetTimestamp();
-        double seconds = Stopwatch.GetElapsedTime(_at, now).TotalSeconds;
+        double seconds = (now - _at) / (double)Stopwatch.Frequency;
         float? load = _at != 0 && threads == _threads
             ? BusyPercent(unchecked(total - _idleTotal), threads, _tscHz, seconds) : null;
         (_idleTotal, _threads, _at) = (total, threads, now);
@@ -83,7 +84,7 @@ internal sealed class WindowsCpuCounters : IDisposable
         // Some virtual machines expose an unrelated cycle timebase. Compare the
         // two intervals, allowing for time-counter granularity at fast refresh.
         if (load is not float measured) return processorTime;
-        return processorTime is float timed && Math.Abs(measured - timed) > Math.Clamp(3.125 / seconds, 3, 25)
+        return processorTime is float timed && Math.Abs(measured - timed) > Numeric.Clamp(3.125 / seconds, 3, 25)
             ? timed : measured;
     }
 
@@ -122,24 +123,23 @@ internal sealed class WindowsCpuCounters : IDisposable
         var words = MemoryMarshal.Cast<byte, uint>(bytes);
         if (words[0] != bytes.Length || words[1] != 16 || words[2] != 1 ||
             words[4] != bytes.Length - 16 || words[5] != 32 || words[6] == 0) return false;
-        var instances = topology.Instances.GetAlternateLookup<ReadOnlySpan<char>>();
         var rows = bytes[48..];
         for (uint i = 0; i < words[6]; i++)
         {
             if (rows.Length < 16) return false;
-            int length = BitConverter.ToInt32(rows), offset = BitConverter.ToInt32(rows[8..]);
+            int length = MemoryMarshal.Read<int>(rows), offset = MemoryMarshal.Read<int>(rows[8..]);
             if (length < 50 || length > rows.Length || offset != length - 32 ||
-                offset % 2 != 0 || BitConverter.ToInt32(rows[12..]) != 2) return false;
+                offset % 2 != 0 || MemoryMarshal.Read<int>(rows[12..]) != 2) return false;
             var name = MemoryMarshal.Cast<byte, char>(rows[16..offset]);
             int end = name.IndexOf('\0');
             var fields = MemoryMarshal.Cast<byte, uint>(rows[offset..length]);
             if (end <= 0 || fields[0] != 16 || fields[1] != (8u << 16 | 33) ||
                 fields[4] != 16 || fields[5] != (4u << 16 | 34)) return false;
-            if (instances.TryGetValue(name[..end], out int slot))
+            if (topology.TrySlot(name[..end], out int slot))
             {
                 if (points[slot].HasValue) return false;
-                points[slot] = new ClockPoint(BitConverter.ToUInt32(rows[4..]),
-                    BitConverter.ToUInt64(rows[(offset + 8)..]), fields[6]);
+                points[slot] = new ClockPoint(MemoryMarshal.Read<uint>(rows[4..]),
+                    MemoryMarshal.Read<ulong>(rows[(offset + 8)..]), fields[6]);
             }
             rows = rows[length..];
         }
@@ -167,16 +167,16 @@ internal sealed class WindowsCpuCounters : IDisposable
     {
         if (_clock == null || _clock.IsClosed) return null;
         (_previous, _current) = (_current, _previous);
-        Array.Clear(_current);
+        Array.Clear(_current, 0, _current.Length);
         long now = Stopwatch.GetTimestamp();
-        double seconds = Stopwatch.GetElapsedTime(_clockAt, now).TotalSeconds;
+        double seconds = (now - _clockAt) / (double)Stopwatch.Frequency;
         _clockAt = now;
         try
         {
             if (PcwCollectData(_clock, _data, (uint)_data.Length, out uint bytes) < 0 || bytes > _data.Length ||
                 !DecodeClocks(_data.AsSpan(0, (int)bytes), _topology, _current))
             {
-                Array.Clear(_current);
+                Array.Clear(_current, 0, _current.Length);
                 return null;
             }
         }

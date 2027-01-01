@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using FanTemp;
+using FanTemp.src.Core;
 using FanTemp.src.SystemServices;
 using LibreHardwareMonitor.Hardware;
+using System.Text;
+using System.Text.Json;
 using static FanSpeedChecks;
 
 internal static class StartupChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        CheckHistory(check);
         foreach (int configured in new[] { 100, 250, 1000, 5000 })
         {
             check(UIController.SampleInterval(configured, true) == Math.Min(configured, 250),
@@ -48,8 +52,8 @@ internal static class StartupChecks
         check(early["DATA.DayUp"] >= 0 && early["DATA.DayDown"] >= 0 &&
             early["CPU.Clock"] == null && !early.ContainsKey("CPU.Fan") && !early.ContainsKey("FPS"),
             "early totals do not require PDH, and discovery does not invent readings");
-        check(cfg.PreferredCpuClock == "E" && counters.IsCpuClockSourceUnsupported("E"),
-            "a portable preference on a machine without that group remains saved");
+        check(cfg.PreferredCpuClock == "E" && !counters.CpuReady && !counters.IsCpuClockSourceUnsupported("E"),
+            "startup preserves the preference until the CPU groups have been discovered");
 
         var telemetry = map.GpuReadings;
         map.SetGpu(gpu);
@@ -61,5 +65,27 @@ internal static class StartupChecks
         map.SetGpu(null);
         check(!ReferenceEquals(telemetry, map.GpuReadings) && map.GpuReadings.Clock == null,
             "removing the adapter drops its measurements");
+    }
+
+    private static void CheckHistory(Action<bool, string> check)
+    {
+        const string json = """{"Points":[{"Values":{"温度":{"Avg":42}}}]}""";
+        foreach (var encoding in new Encoding[] { new UTF8Encoding(false), Encoding.UTF8,
+                     Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32 })
+        {
+            using var input = new MemoryStream([.. encoding.GetPreamble(), .. encoding.GetBytes(json)]);
+            var data = HardwareHistoryLogger.ReadHistory(input);
+            check(data?.Points.Single().Values["温度"].Avg == 42,
+                $"history preserves measurements in {encoding.WebName} with or without its preamble");
+        }
+
+        foreach (string broken in new[] { "", "{", "null", """{"Points":[null]}""" })
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(broken));
+            HardwareHistoryData? data = null;
+            try { data = HardwareHistoryLogger.ReadHistory(input); }
+            catch (JsonException) { }
+            check(data == null, "empty or corrupt history cannot replace the backup");
+        }
     }
 }

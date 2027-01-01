@@ -25,12 +25,12 @@ public class ComponentProcessor(IComputer computer)
 
     internal static bool IsCore(ReadOnlySpan<char> name)
     {
-        if (name.Equals("Core", StringComparison.OrdinalIgnoreCase)) return true;
+        if (name.Equals("Core".AsSpan(), StringComparison.OrdinalIgnoreCase)) return true;
         int hash = name.IndexOf('#');
-        return hash > 0 && (name[..hash].Equals("Core ", StringComparison.OrdinalIgnoreCase) ||
-            name[..hash].Equals("P-Core ", StringComparison.OrdinalIgnoreCase) ||
-            name[..hash].Equals("E-Core ", StringComparison.OrdinalIgnoreCase)) &&
-            uint.TryParse(name[(hash + 1)..], out _);
+        return hash > 0 && (name[..hash].Equals("Core ".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            name[..hash].Equals("P-Core ".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            name[..hash].Equals("E-Core ".AsSpan(), StringComparison.OrdinalIgnoreCase)) &&
+            HardwareRules.TryIndex(name[(hash + 1)..].Trim(), out _);
     }
 
     private void MapCpu()
@@ -48,12 +48,12 @@ public class ComponentProcessor(IComputer computer)
                 case SensorType.Load:
                     if (name == "TOTAL") _totalLoad = sensor;
                     int thread = name.IndexOf(" THREAD #", StringComparison.Ordinal);
-                    if (thread > 0 && uint.TryParse(name.AsSpan(thread + 9), out _)) name = name[..thread];
-                    if (IsCore(name)) _loads.Add(sensor);
+                    if (thread > 0 && HardwareRules.TryIndex(name.AsSpan(thread + 9).Trim(), out _)) name = name[..thread];
+                    if (IsCore(name.AsSpan())) _loads.Add(sensor);
                     break;
                 case SensorType.Clock:
                     // AMD reports separate nominal, effective and aggregate clocks.
-                    if (IsCore(name)) _clocks.Add(sensor);
+                    if (IsCore(name.AsSpan())) _clocks.Add(sensor);
                     else if (name == "CORES (AVERAGE)") _averageClock = sensor;
                     break;
                 case SensorType.Power:
@@ -61,6 +61,7 @@ public class ComponentProcessor(IComputer computer)
                     else if (name == "CORES") _coresPower = sensor;
                     break;
                 case SensorType.Temperature:
+                    if (!SensorTemperature.IsMeasurement(sensor)) break;
                     int rank = SensorTemperature.CpuRank(name);
                     if (rank != 0) _temperatures.Add((sensor, rank));
                     break;
@@ -116,9 +117,9 @@ public class ComponentProcessor(IComputer computer)
         return package == 0 ? 0 : null;
     }
 
-    public float? GetCpuTemp()
+    public float? GetCpuTemp(Func<ISensor?, float?>? read = null)
     {
         MapCpu();
-        return SensorTemperature.Cpu(_temperatures);
+        return SensorTemperature.Cpu(_temperatures, read ?? SensorTemperature.Celsius);
     }
 }

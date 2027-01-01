@@ -35,6 +35,18 @@ Check(first.Log.SequenceEqual([55, 75]) && applied?.SourceId == "CPU", "apply ex
 controls.Apply(id, first, duty with { Percent = 5 }, 500);
 controls.Apply(id, first, duty with { Percent = 99 }, 510);
 Check(first.Log.SequenceEqual([55, 75, 21, 94]), "respect fractional device limits");
+foreach (float invalidMax in new[] { 20.75f, 10f, float.NaN })
+{
+    var changing = new FakeControl();
+    var active = new FanOutputs();
+    active.Apply(id, changing, duty, 1);
+    changing.MaxSoftwareValue = invalidMax;
+    bool blocked = false;
+    try { active.Apply(id, changing, duty with { Percent = 60 }, 2); }
+    catch (ArgumentException) { blocked = true; }
+    Check(blocked && active.ReleaseAll() && changing.Log.SequenceEqual([55, -1]),
+        $"no write when device limits become invalid or contain no whole percent ({invalidMax})");
+}
 controls.Apply(id, first, delayed, 520);
 controls.Apply(id, first, duty with { MissingInput = true }, 530);
 Check(first.Log.Last() == -1 && controls.NextDeadline is null, "invalid source immediately relinquishes control");
@@ -84,7 +96,7 @@ reading.Observe(1000, 33, SensorType.Temperature);
 reading.Observe(9510, 33, SensorType.Temperature);
 Check(reading.Status(9510, 1000) == FanRuntime.SensorStatus.Fresh,
       "equal temperatures from separate updates are fresh");
-foreach (float? invalid in new float?[] { null, float.NaN, float.PositiveInfinity, 0, -1 })
+foreach (float? invalid in new float?[] { null, float.NaN, float.PositiveInfinity, 0, -1, 255 })
 {
     reading.Observe(20547, invalid, SensorType.Temperature);
     Check(reading.Status(20547, 1000) == FanRuntime.SensorStatus.Stale, $"invalid temperature {invalid} cannot renew a sample");
@@ -112,7 +124,7 @@ sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : ICont
     public ControlMode ControlMode { get; private set; }
     public float SoftwareValue { get; private set; } = initialValue;
     public float MinSoftwareValue => 20.25f;
-    public float MaxSoftwareValue => 94.75f;
+    public float MaxSoftwareValue { get; set; } = 94.75f;
     public Identifier Identifier => throw new NotSupportedException();
     public ISensor Sensor => sensor ?? throw new NotSupportedException();
     public void SetSoftware(float value)

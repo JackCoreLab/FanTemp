@@ -16,21 +16,26 @@ FanTemp monitors your PC and controls supported fans on Windows. View detailed r
 - Choose which readings appear on the desktop and taskbar. Customize their labels, units and order independently.
 - Track CPU and GPU temperatures, load and power alongside memory and VRAM usage, disk activity, network speeds and FPS.
 - Select the graphics card, drive, network adapter and temperature sensors to monitor, and set temperature alerts.
+- Adjust the range of each power, clock speed or fan speed bar. FanTemp shows whether the limit came from the hardware, a default or your own setting.
 
 ## Fan control
 
 Hardware controls the fans by default. For supported fans, you can set a fixed output or draw a curve that adjusts fan speed as temperatures change. Preview curves before applying them and switch between Normal, Quiet, Performance and Gaming profiles.
+
+The dashboard and fan curves share temperature readings. When you create a curve, FanTemp suggests a sensor for recognized CPU fans, CPU pumps and graphics card fans. You can change it or choose a sensor yourself for case fans and unidentified headers.
 
 ![Fan curve editor showing temperature on the horizontal axis and requested output on the vertical axis](docs/images/curve-en.png)
 
 > [!WARNING]
 > Check connections, minimum stable output and cooling safeguards against your board manual and BIOS. Close other tools controlling the same outputs. Support depends on the hardware and drivers. Some boards require PawnIO. If something goes wrong, choose **Fan control → Stop control** and verify actual speeds. A crash or driver failure can prevent a return to hardware control.
 
-Local monitoring and fan control work with plugins and the web view disabled. Some plugin requests and the network speed test skip HTTPS certificate validation. Avoid these features for now. The optional web view uses HTTP with no password by default. Keep it off the public internet.
+## Running FanTemp
 
-## Using and building FanTemp
+FanTemp requires Windows x64, .NET Framework 4.8 or 4.8.1, and administrator rights. If Windows already includes either version, no additional runtime is needed. The interface is available in nine languages, including English, Simplified Chinese and Traditional Chinese.
 
-FanTemp runs on Windows x64 and requires the .NET 10 Desktop Runtime and administrator access. The interface supports nine languages, including English and Simplified and Traditional Chinese.
+**Extract the entire ZIP** before running `FanTemp.exe`. Keep `FanTemp.exe.config` and the complete `resources` folder next to the executable.
+
+Local monitoring and fan control work without plugins or the web view. Plugins and the speed test use Windows certificate validation for HTTPS requests. The optional web view uses HTTP and has no password by default. Keep it off the public internet.
 
 [User guide](PORTABLE.md#english) · [Developer guide (Chinese)](DEVELOPMENT.md)
 

@@ -30,7 +30,8 @@ internal sealed class CalibrationEditor : Panel
             Font = UIFonts.Regular(8F), ForeColor = UIColors.TextSub, TextAlign = ContentAlignment.MiddleCenter,
             Height = Height, Left = _input.Width + UIUtils.S(4), UseMnemonic = false
         };
-        _source.Width = Enum.GetValues<CalibrationSource>().Max(source =>
+        var sources = (CalibrationSource[])Enum.GetValues(typeof(CalibrationSource));
+        _source.Width = sources.Max(source =>
             TextRenderer.MeasureText(Title(source), _source.Font).Width) + UIUtils.S(3);
         _reset = new Button
         {
@@ -101,7 +102,7 @@ internal sealed class CalibrationEditor : Panel
         if (!float.TryParse(text, style, CultureInfo.CurrentCulture, out value) &&
             !float.TryParse(text, style, CultureInfo.InvariantCulture, out value)) return false;
         if (!_item.Valid(value)) return false;
-        value = MathF.Round(value, 2);
+        value = HardwareCalibration.RoundValue(value);
         return value > 0;
     }
 

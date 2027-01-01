@@ -38,17 +38,12 @@ namespace FanTemp.src.Plugins.Native
 
         private static HttpClient CreateClient()
         {
-            var handler = new SocketsHttpHandler
+            var handler = new HttpClientHandler
             {
                 AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
                 MaxConnectionsPerServer = 8,
                 UseProxy = true,
-                Proxy = System.Net.WebRequest.GetSystemWebProxy(),
-                SslOptions = new System.Net.Security.SslClientAuthenticationOptions 
-                {
-                    RemoteCertificateValidationCallback = delegate { return true; }
-                }
+                Proxy = System.Net.WebRequest.GetSystemWebProxy()
             };
             var client = new HttpClient(handler);
             client.Timeout = TimeSpan.FromSeconds(12);
@@ -102,7 +97,7 @@ namespace FanTemp.src.Plugins.Native
             finally
             {
                 // 只移除当前 Lazy，避免误删同 key 下刚创建的新请求。
-                _inflightRequests.TryRemove(
+                ((ICollection<KeyValuePair<string, Lazy<Task<string>>>>)_inflightRequests).Remove(
                     new KeyValuePair<string, Lazy<Task<string>>>(cacheKey, lazyTask));
             }
         }
@@ -160,7 +155,7 @@ namespace FanTemp.src.Plugins.Native
         private static SymbolInfo NormalizeSymbol(string symbol)
         {
             string raw = (symbol ?? "BTC").Trim().ToUpperInvariant().Replace("/", "-").Replace("_", "-");
-            string[] parts = raw.Split('-', StringSplitOptions.RemoveEmptyEntries);
+            string[] parts = raw.Split(new[] { '-' }, StringSplitOptions.RemoveEmptyEntries);
 
             if (parts.Length >= 2)
             {
@@ -200,9 +195,10 @@ namespace FanTemp.src.Plugins.Native
             using var response = await GetClient().GetAsync(url, cts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                throw new HttpRequestException($"HTTP {(int)response.StatusCode}", null, response.StatusCode);
+                throw new QuoteRequestException(response.StatusCode);
             }
-            return await response.Content.ReadAsStringAsync(cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            return await response.Content.ReadAsStringAsync();
         }
 
         private static string BuildFallbackUrl(string fallbackUrl, string symbol)
@@ -250,16 +246,13 @@ namespace FanTemp.src.Plugins.Native
             System.Diagnostics.Debug.WriteLine($"[CryptoNative] 中转源冷却 {cooldown.TotalMinutes:0} 分钟: {ex.Message}");
         }
 
-        private static bool IsQuotaError(Exception ex)
+        private sealed class QuoteRequestException(HttpStatusCode status) : HttpRequestException($"HTTP {(int)status}")
         {
-            if (ex is HttpRequestException httpEx && httpEx.StatusCode.HasValue)
-            {
-                return httpEx.StatusCode.Value == HttpStatusCode.TooManyRequests ||
-                       httpEx.StatusCode.Value == HttpStatusCode.Forbidden ||
-                       httpEx.StatusCode.Value == HttpStatusCode.ServiceUnavailable;
-            }
-            return false;
+            public HttpStatusCode Status { get; } = status;
         }
+
+        private static bool IsQuotaError(Exception ex) => ex is QuoteRequestException request &&
+            request.Status is (HttpStatusCode)429 or HttpStatusCode.Forbidden or HttpStatusCode.ServiceUnavailable;
 
         private static string ParseBybitResponse(string jsonStr, SymbolInfo info)
         {

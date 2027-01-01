@@ -7,7 +7,7 @@ namespace FanTemp.src.SystemServices;
 internal sealed record FanSpeed(string Name, int? Rpm, string? ControlId, bool OnBoard, int? ControlPercent = null)
 {
     internal static int? ToRpm(float? value) =>
-        value is >= 0 and < int.MaxValue and not 65535f ? (int)MathF.Round(value.Value) : null;
+        value is >= 0 and < int.MaxValue and not 65535f ? (int)Math.Round(value.Value) : null;
 }
 
 // One display sample. All reads happen under the existing hardware lock.
@@ -84,7 +84,7 @@ internal sealed class FanReadings
             // establish a sensor pairing and never grants permission to control.
             foreach (var output in outputs)
             {
-                int? percent = output.Value is float value and >= 0 and <= 100 ? (int)MathF.Round(value) : null;
+                int? percent = output.Value is float value and >= 0 and <= 100 ? (int)Math.Round(value) : null;
                 if (!paired && percent == null) continue;
                 Channels.Add(new(name, paired ? Capture(fans[0]) : null,
                     "LHM/Control" + output.Identifier, board, percent));

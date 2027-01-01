@@ -32,7 +32,8 @@ internal static class FpsChecks
         Frames("background.exe", 101, 0xA5, 240);
         Frames("FanTemp.exe", 104, 0xE9, 60);
         check(samples.GetFps(100, 0, 1000) == 60, "A-prefixed foreground process, no chain or background summation");
-        check(samples.GetFps(Environment.ProcessId, 0, 1000) == 60, "settings keep the live foreground target");
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        check(samples.GetFps(self.Id, 0, 1000) == 60, "settings keep the live foreground target");
         check(samples.GetFps(101, 0, 1000) == 240, "switching foreground selects the new PID");
         check(samples.GetFps(105, 0, 1000) == null && samples.GetFps(0, 101, 1000) == null,
             "no matching active application never falls back to the fastest background task");

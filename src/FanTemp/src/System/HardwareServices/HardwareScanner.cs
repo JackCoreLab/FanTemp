@@ -113,9 +113,22 @@ namespace FanTemp.src.SystemServices
             return list;
         }
 
-        internal static IHardware? SelectGpu(IComputer computer, string preference) =>
-            FindGpuByConfig(computer, preference) ??
-            computer.Hardware.Where(IsGpuHardware).MinBy(HardwareRules.GetHwPriority);
+        internal static IHardware? SelectGpu(IComputer computer, string preference)
+        {
+            var selected = FindGpuByConfig(computer, preference);
+            if (selected != null) return selected;
+
+            int priority = int.MaxValue;
+            foreach (var device in computer.Hardware)
+            {
+                if (!IsGpuHardware(device)) continue;
+                int rank = HardwareRules.GetHwPriority(device);
+                if (rank >= priority) continue;
+                selected = device;
+                priority = rank;
+            }
+            return selected;
+        }
 
         public static IHardware? FindGpuByConfig(IComputer computer, string configValue)
         {

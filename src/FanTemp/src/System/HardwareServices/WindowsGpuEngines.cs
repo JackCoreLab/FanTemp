@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace FanTemp.src.SystemServices;
@@ -70,30 +69,36 @@ internal sealed class WindowsGpuEngines : IDisposable
         for (int attempt = 0; attempt < 2; attempt++)
         {
             uint bytes = (uint)_buffer.Length;
-            nint address = bytes == 0 ? 0 : Marshal.UnsafeAddrOfPinnedArrayElement(_buffer, 0);
-            uint status = PdhGetFormattedCounterArrayW(_counter, Double, ref bytes, out uint count, address);
-            if (status == MoreData && bytes > _buffer.Length && bytes <= 8 * 1024 * 1024)
+            // PDH returns pointers into this buffer. Keep it pinned only until all names are read.
+            var pin = GCHandle.Alloc(_buffer, GCHandleType.Pinned);
+            try
             {
-                _buffer = GC.AllocateArray<byte>((int)bytes + 16 * 1024, pinned: true);
-                continue;
-            }
-            if (status != 0 || bytes > _buffer.Length || count > bytes / RowSize) return null;
+                nint address = bytes == 0 ? 0 : pin.AddrOfPinnedObject();
+                uint status = PdhGetFormattedCounterArrayW(_counter, Double, ref bytes, out uint count, address);
+                if (status == MoreData && bytes > _buffer.Length && bytes <= 8 * 1024 * 1024)
+                {
+                    _buffer = new byte[(int)bytes + 16 * 1024];
+                    continue;
+                }
+                if (status != 0 || bytes > _buffer.Length || count > bytes / RowSize) return null;
 
-            // PDH puts the UTF-16 names after the row array. Check their bounds
-            // and parse in place, avoiding hundreds of string allocations per tick.
-            _totals.Clear();
-            var data = _buffer.AsSpan(0, (int)bytes);
-            for (int i = 0; i < count; i++)
-            {
-                var row = data.Slice(i * RowSize, RowSize);
-                if (BitConverter.ToUInt32(row[8..]) > 1) continue; // VALID_DATA or NEW_DATA
-                nint offset = MemoryMarshal.Read<nint>(row) - address;
-                if (offset < count * RowSize || offset >= bytes || (offset & 1) != 0) continue;
-                var text = MemoryMarshal.Cast<byte, char>(data[(int)offset..]);
-                int end = text.IndexOf('\0');
-                if (end > 0) _totals.Add(text[..end], BitConverter.ToDouble(row[16..]));
+                // PDH puts the UTF-16 names after the row array. Check their bounds
+                // and parse in place, avoiding hundreds of string allocations per tick.
+                _totals.Clear();
+                var data = _buffer.AsSpan(0, (int)bytes);
+                for (int i = 0; i < count; i++)
+                {
+                    var row = data.Slice(i * RowSize, RowSize);
+                    if (MemoryMarshal.Read<uint>(row[8..]) > 1) continue; // VALID_DATA or NEW_DATA
+                    nint offset = MemoryMarshal.Read<nint>(row) - address;
+                    if (offset < count * RowSize || offset >= bytes || (offset & 1) != 0) continue;
+                    var text = MemoryMarshal.Cast<byte, char>(data[(int)offset..]);
+                    int end = text.IndexOf('\0');
+                    if (end > 0) _totals.Add(text[..end], MemoryMarshal.Read<double>(row[16..]));
+                }
+                return _totals.Busiest;
             }
-            return _totals.Busiest;
+            finally { pin.Free(); }
         }
         return null;
     }
@@ -114,7 +119,7 @@ internal sealed class WindowsGpuEngines : IDisposable
 
         internal void Add(ReadOnlySpan<char> instance, double percent)
         {
-            if (!(percent is >= 0 and <= 100) || !instance.StartsWith("pid_")) return;
+            if (!(percent is >= 0 and <= 100) || !instance.StartsWith("pid_".AsSpan())) return;
             var rest = instance[4..];
             if (!Take(ref rest, _adapter, out var pid) || !Take(ref rest, "_eng_", out var physical) ||
                 !Take(ref rest, "_engtype_", out var node) || rest.IsEmpty) return;
@@ -137,8 +142,8 @@ internal sealed class WindowsGpuEngines : IDisposable
         {
             value = 0;
             int pos = text.IndexOf('_');
-            if (pos <= 0 || !text[pos..].StartsWith(delimiter, StringComparison.OrdinalIgnoreCase) ||
-                !uint.TryParse(text[..pos], NumberStyles.None, CultureInfo.InvariantCulture, out value)) return false;
+            if (pos <= 0 || !text[pos..].StartsWith(delimiter.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                !HardwareRules.TryIndex(text[..pos], out value)) return false;
             text = text[(pos + delimiter.Length)..];
             return true;
         }

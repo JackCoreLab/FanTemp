@@ -39,8 +39,8 @@ static partial class Program
     static void Run()
     {
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
         string dataDir = Path.Combine(AppContext.BaseDirectory, "data");
         Check(SettingsHelper.FilePath == Path.Combine(dataDir, "settings.json") &&
               PortablePaths.HardwareHistory == Path.Combine(dataDir, "HardwareHistory.json") &&
@@ -73,6 +73,7 @@ static partial class Program
         foreach (string lang in langs)
         {
             LanguageManager.Load(lang);
+            CheckFanSources(lang);
             CheckFanWaiting(lang);
             CheckFanFaults(lang, data);
             CheckPanelIcon(lang);
@@ -80,12 +81,12 @@ static partial class Program
             CheckFanReview(lang);
             using var about = new AboutForm();
             string productVersion = typeof(AboutForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-            Check(productVersion.StartsWith('V') && Walk(about).Any(c => c.Text == $"FanTemp {productVersion}"), "localized About version");
+            Check(productVersion.StartsWith("V", StringComparison.Ordinal) && Walk(about).Any(c => c.Text == $"FanTemp {productVersion}"), "localized About version");
             string T(string key) => LanguageManager.T("Fan." + key);
             Check(LanguageManager.CurrentLang == lang, "language");
             var settings = new Settings { Language = lang };
             var channel = new FanChannel { Name = lang == "zh" ? "前置机箱风扇" : "Front case fan", Id = "case", Mode = FanMode.Curve };
-            channel.Rules.Add(new FanRule { SensorId = "cpu", Values = Enumerable.Range(0,21).Select(i => Math.Clamp(45 + (i - 13) * 5, 25, 100)).ToList() });
+            channel.Rules.Add(new FanRule { SensorId = "cpu", Values = Enumerable.Range(0,21).Select(i => Numeric.Clamp(45 + (i - 13) * 5, 25, 100)).ToList() });
             channel.Rules.Add(new FanRule { SensorId = "gpu", Values = Enumerable.Range(0,21).Select(i=>Math.Min(100, Math.Max(25,i*5+10))).ToList() });
             settings.Fans.Profiles[0].Channels.Add(channel);
             var copy = settings.DeepClone();
@@ -354,19 +355,22 @@ static partial class Program
         Check(idle.Width >= 16 && idle.Width == idle.Height && seen.Count == 0, "initial tray icon");
         tray.SetEnabled(true);
         WaitFor(() => seen.Count != 0, 240);
-        Check(seen.Count == 0, "animation waits for automatic control");
+        Check(!tray.IsRunning && seen.Count == 0, "animation waits without idle ticks");
         enabled = true;
+        tray.Refresh();
         WaitFor(() => seen.Count >= 11);
         Check(seen.Count >= 11 && seen.Take(8).Distinct().Count() == 8 && seen[0] == idle && seen[8] == idle,
             "animation starts at frame one and loops through eight icons");
         enabled = false;
         int count = seen.Count;
         WaitFor(() => seen.Count > count, 240);
-        Check(seen.Count == count, "disabling control pauses on the current frame");
+        Check(!tray.IsRunning && seen.Count == count, "disabling control pauses on the current frame");
         enabled = true;
+        tray.Refresh();
         WaitFor(() => seen.Count > count);
         Check(seen.Count > count && seen[count] == seen[count % 8], "resume at the next frame");
         tray.SetEnabled(false);
+        tray.Refresh();
         count = seen.Count;
         WaitFor(() => seen.Count > count, 240);
         Check(seen.Count == count && seen[^1] == idle, "disabling animation restores frame one");
@@ -552,7 +556,7 @@ static partial class Program
             Check(titles.All(h => h.BackColor == UIColors.GroupHeader && h.Parent!.BackColor == UIColors.CardBg &&
                   h.Controls[0].Font.Bold && h.Controls[0].Font.SizeInPoints == 9) &&
                   titles.Max(h => h.Height) - titles.Min(h => h.Height) <= 1, "shared settings headers and font");
-            Check(rows.Zip(rows.Skip(1)).All(pair => pair.Second.Top - pair.First.Bottom >= UIUtils.S(10)),
+            Check(rows.Zip(rows.Skip(1), (first, second) => second.Top - first.Bottom).All(gap => gap >= UIUtils.S(10)),
                   "groups separated from each other and from actions");
             int edge = Math.Max(page.ClientSize.Height, page.AutoScrollMinSize.Height) + page.AutoScrollPosition.Y;
             Check(edge - rows[^1].Bottom == UIUtils.S(12) && rows[^1].Controls.Count == 4, "four actions at bottom inset");
@@ -572,7 +576,6 @@ static partial class Program
         Check(Has("910 RPM") && Walk(page).Count(c => c.Text == "0 RPM") == 1, "only a reported zero shows 0 RPM");
         Check(Walk(page).Count(c => c.Text == "-- RPM" && c.AccessibleName?.Contains(t("NoReading")) == true) == 5,
               "missing readings stay distinct from reported zero");
-        string Command(string readback) => $"{t("Live")} 35%\n{t("Readback")} {readback}";
         void CheckRow(string port, string value, string? percent)
         {
             var row = Walk(page).Single(c => c.Text == port).Parent!;
@@ -585,7 +588,7 @@ static partial class Program
         CheckRow("Fan #1", "0 RPM", null);
         CheckRow("Fan #2", "910 RPM", "37%");
         CheckRow("Fan #3", "-- RPM", null);
-        Check(Has("1499 RPM") && Has(Command("--")), "RPM does not confirm the commanded duty");
+        CheckRow("GPU Fan", "1499 RPM", null);
         Check(Enumerable.Range(1, 7).All(i => Has($"Fan #{i}")) && Has("GPU Fan"), "short physical channel names");
         Check(Walk(page).Count(c => c.Text == "ASUS B760M-D3H D4") == 1 && !Walk(page).Any(c => c.Text.Contains("Nuvoton")), "board model only");
         Check(Has("NVIDIA GeForce RTX 3050") && !Has(t("GpuFan")), "GPU model and short port without redundant role");
@@ -610,12 +613,17 @@ static partial class Program
         Check(!Has("0%") && !Has("—"), "zero RPM hides even reported zero duty");
         speeds[1] = speeds[1] with { Rpm = 1321, ControlPercent = 52 };
         speeds[0] = speeds[0] with { ControlPercent = null };
-        speeds[2] = speeds[2] with { ControlPercent = 30 };
+        speeds[2] = speeds[2] with { ControlPercent = 35 };
         devices[7] = devices[7] with { FeedbackPercent = 30 };
         WaitFor(() => rpm.Text == "1321 RPM");
         Check(!rpm.IsDisposed && rpm.Text == "1321 RPM" && duty.Text == "52%", "timer refresh without clicking");
         Check(!Has("0%") && Has("0 RPM"), "lost percentage clears without losing tachometer");
-        Check(Has(Command("30%")), "show the commanded and reported duty together");
+        CheckRow("GPU Fan", "1499 RPM", "30%");
+        devices[7] = devices[7] with { FeedbackPercent = null };
+        page.RefreshSpeeds();
+        CheckRow("GPU Fan", "1499 RPM", null);
+        devices[7] = devices[7] with { FeedbackPercent = 30 };
+        page.RefreshSpeeds();
         speeds[1] = speeds[1] with { Rpm = 910, ControlPercent = 37 };
         var summary = Walk(page).Single(c => c.Text.Contains(t("SingleTachHint")));
         Check(summary.Text.Contains("Fan #2") && !summary.Text.Contains("1499") && !summary.Text.Contains("Fan #1"), "single spinning board tachometer");
@@ -636,7 +644,7 @@ static partial class Program
             WaitFor(() => rpm.Text == "0 RPM");
             Check(!duty.Visible && duty.Text == "" && duty.AccessibleName == "", "timer clears stale duty at zero RPM");
             CheckRow("Fan #2", "0 RPM", null);
-            CheckRow("GPU Fan", "-- RPM", Command("30%"));
+            CheckRow("GPU Fan", "-- RPM", "30%");
             speeds[1] = speeds[1] with { Rpm = 910, ControlPercent = 37 };
             speeds[2] = gpu;
             WaitFor(() => rpm.Text == "910 RPM");
@@ -669,7 +677,7 @@ static partial class Program
             content.Controls.Remove(preview);
             content.Controls.Add(populated);
             populated.OnShow();
-            Check(Walk(populated).Count(c => c.Text.EndsWith('%')) == 2, "only two spinning ports show duty in settings");
+            Check(Walk(populated).Count(c => c.Text.EndsWith("%", StringComparison.Ordinal)) == 2, "only two spinning ports show duty in settings");
             using var screenshot = new Bitmap(dialog.Width, dialog.Height);
             dialog.DrawToBitmap(screenshot, new Rectangle(Point.Empty, dialog.Size));
             screenshot.Save(Path.Combine(AppContext.BaseDirectory, "zh-settings.png"));
@@ -744,7 +752,7 @@ static partial class Program
         page.OnShow();
         CheckRow("Fan #4", "1248 RPM", null);
         CheckRow("Fan #5", "-- RPM", null);
-        CheckRow("GPU Fan", "802 RPM", Command("30%"));
+        CheckRow("GPU Fan", "802 RPM", "30%");
         CheckRpmColumn();
         Check(!Walk(page).Any(c => c.Text.Contains("Nuvoton") || c.Text.Contains("用途待确认")), "no repeating chip or pending label");
         Render("board-ports");
@@ -753,7 +761,7 @@ static partial class Program
         Application.DoEvents();
         Resize(644, 480);
         Check(Has(t("Normal") + "   /   Fan #4") && Has("1248 RPM") && Has("ASUS B760M-D3H D4"), "only short port in editor title");
-        Check(!Walk(page).Any(c => c.Text.Contains("Nuvoton")) && Walk(page).OfType<TextBox>().Single().PlaceholderText == "Fan #4", "no controller names in editor");
+        Check(!Walk(page).Any(c => c.Text.Contains("Nuvoton")) && Walk(page).OfType<CueTextBox>().Single().PlaceholderText == "Fan #4", "no controller names in editor");
         Render("board-port4");
         Walk(page).OfType<Button>().Single(b => b.Text == "‹  " + t("Back")).PerformClick();
         Application.DoEvents();

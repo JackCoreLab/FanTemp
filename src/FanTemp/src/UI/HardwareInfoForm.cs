@@ -30,7 +30,7 @@ namespace FanTemp.src.UI
 
             // 搜索栏
             var pnlToolbar = new Panel { Dock = DockStyle.Top, Height = UIUtils.S(40), Padding = new Padding(10), BackColor = Color.WhiteSmoke };
-            _searchInput = new TextBox { 
+            _searchInput = new CueTextBox {
                 Dock = DockStyle.Fill, 
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Microsoft YaHei UI", 9f), 
