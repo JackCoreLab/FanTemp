@@ -99,6 +99,7 @@
     "Fallback": "Retour au contrôle matériel demandé",
     "ThisPC": "Après un changement de PC ou de matériel, vérifiez de nouveau les associations des ventilateurs.",
     "Description": "Suivi du matériel et contrôle des ventilateurs",
+    "UserGuide": "Guide",
     "Stop": "Arrêter le contrôle",
     "Custom": "Personnalisé",
     "Settings": "Réglages",

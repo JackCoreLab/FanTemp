@@ -32,11 +32,11 @@ The application artwork and tray animation frames are copied from the [FanCtrl v
 
 ## PresentMon
 
-[PresentMon 2.6.1 x64](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1), Copyright (C) 2017-2024 Intel Corporation, MIT License. The unmodified console binary, LICENSE.txt and THIRD_PARTY.txt are included in `resources/PresentMon/`.
+[PresentMon 2.6.1 x64](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1), Copyright (C) 2017-2024 Intel Corporation, MIT License. FanTemp embeds the unmodified console binary, LICENSE.txt and THIRD_PARTY.txt. The console binary is extracted when FPS monitoring needs it.
 
 ## Dependencies
 
-The Windows x64 portable build requires [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48). Windows Forms is supplied by the installed framework. The portable build includes `FanTemp.FanControl.dll` and the third-party libraries below in `resources/lib/`.
+The Windows x64 portable build requires [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48). Windows Forms is supplied by the installed framework. `FanTemp.exe` embeds `FanTemp.FanControl.dll` and the third-party libraries below.
 
 ### Hardware monitoring
 

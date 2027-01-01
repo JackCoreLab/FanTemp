@@ -33,7 +33,7 @@ The dashboard and fan curves share temperature readings. When you create a curve
 
 FanTemp requires Windows x64, .NET Framework 4.8 or 4.8.1, and administrator rights. If Windows already includes either version, no additional runtime is needed. The interface is available in nine languages, including English, Simplified Chinese and Traditional Chinese.
 
-**Extract the entire ZIP** before running `FanTemp.exe`. Keep `FanTemp.exe.config` and the complete `resources` folder next to the executable.
+**Extract `FanTemp.exe` to a trusted, writable folder and run it.** Languages, themes, plugin templates and libraries are built in. Settings and history are stored in the adjacent `data` folder. FanTemp extracts PresentMon there only when it needs to monitor FPS.
 
 Local monitoring and fan control work without plugins or the web view. Plugins and the speed test use Windows certificate validation for HTTPS requests. The optional web view uses HTTP and has no password by default. Keep it off the public internet.
 

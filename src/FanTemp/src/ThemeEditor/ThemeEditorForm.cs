@@ -1,9 +1,11 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 using System.Drawing.Text;
 using FanTemp.src.Core;
+using FanTemp.src.Core.Actions;
 
 namespace FanTemp.ThemeEditor
 {
@@ -16,29 +18,35 @@ namespace FanTemp.ThemeEditor
     public class ThemeEditorForm : Form
     {
         // 左栏：主题管理
-        private ListBox? lstThemes;
-        private Button? btnNew;
-        private Button? btnRename;
-        private Button? btnCopy;
-        private Button? btnDelete;
+        private ListBox lstThemes;
+        private Button btnRename;
+        private Button btnCopy;
+        private Button btnDelete;
 
         // 中间：TabControl + 编辑页
-        private TabControl? tab;
-        private Panel? pageLayout;
-        private Panel? pageFont;
-        private Panel? pageColors;
+        private TabControl tab;
+        private Panel pageLayout;
+        private Panel pageFont;
+        private Panel pageColors;
 
         // 右栏：预览
-        private ThemePreviewControl? preview;
+        private ThemePreviewControl preview;
 
         private Theme? _theme;
         private string _currentThemeName = "";
+        private bool _userTheme;
+        private readonly MainForm _mainForm;
+        private readonly Settings _settings;
+        private readonly UIController? _ui;
 
         // 系统字体缓存
         private InstalledFontCollection _fontCollection;
 
-        public ThemeEditorForm()
+        public ThemeEditorForm(MainForm mainForm, Settings settings, UIController? ui)
         {
+            _mainForm = mainForm;
+            _settings = settings;
+            _ui = ui;
             Text = "FanTemp Theme Editor";
             StartPosition = FormStartPosition.CenterScreen;
             
@@ -66,12 +74,14 @@ namespace FanTemp.ThemeEditor
             _fontCollection = new InstalledFontCollection();
 
             BuildUI();
-            LoadThemeList();
+            LoadThemeList(settings.Skin);
         }
 
         // ============================================================
         // 初始化 UI 布局
         // ============================================================
+        [MemberNotNull(nameof(lstThemes), nameof(btnRename), nameof(btnCopy), nameof(btnDelete),
+            nameof(tab), nameof(pageLayout), nameof(pageFont), nameof(pageColors), nameof(preview))]
         private void BuildUI()
         {
             // 获取 DPI 缩放比例
@@ -147,7 +157,7 @@ namespace FanTemp.ThemeEditor
             leftPanel.Controls.Add(btnRename);
 
              
-            btnNew = new Button { Text = "新建主题 / New Theme", Dock = DockStyle.Top, Height = (int)(40 * dpiScale) };
+            var btnNew = new Button { Text = "新建主题 / New Theme", Dock = DockStyle.Top, Height = (int)(40 * dpiScale) };
             btnNew.Click += (_, __) => CmdNewTheme();
             leftPanel.Controls.Add(btnNew);
             
@@ -177,14 +187,15 @@ namespace FanTemp.ThemeEditor
         // ============================================================
         // 加载主题列表
         // ============================================================
-        private void LoadThemeList()
+        private void LoadThemeList(string selected)
         {
+            var names = ThemeManager.Files.ListThemes();
+            int index = Array.FindIndex(names, name => name.Equals(selected, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                index = Array.FindIndex(names, name => name.Equals(ThemeFileService.DefaultTheme, StringComparison.OrdinalIgnoreCase));
             lstThemes.Items.Clear();
-            foreach (var t in ThemeFileService.ListThemes())
-                lstThemes.Items.Add(t);
-
-            if (lstThemes.Items.Count > 0)
-                lstThemes.SelectedIndex = 0;
+            lstThemes.Items.AddRange(names);
+            lstThemes.SelectedIndex = index;
         }
 
         // ============================================================
@@ -206,16 +217,22 @@ namespace FanTemp.ThemeEditor
             if (lstThemes.SelectedItem == null) return;
 
             _currentThemeName = lstThemes.SelectedItem.ToString()!;
+            _userTheme = ThemeManager.Files.IsUserTheme(_currentThemeName);
+            btnRename.Enabled = btnDelete.Enabled = _userTheme;
+            _theme?.DisposeFonts();
             try
             {
-                _theme = ThemeFileService.LoadTheme(_currentThemeName);
+                _theme = ThemeManager.Files.LoadTheme(_currentThemeName);
             }
             catch (Exception ex)
             {
+                _theme = null;
+                tab.Enabled = btnCopy.Enabled = preview.Visible = false;
                 MessageBox.Show("无法加载主题：\n" + ex.Message);
                 return;
             }
 
+            tab.Enabled = btnCopy.Enabled = preview.Visible = true;
             BuildLayoutPage();
             BuildFontPage();
             BuildColorsPage();
@@ -516,10 +533,8 @@ namespace FanTemp.ThemeEditor
 
             try
             {
-                ThemeFileService.SaveTheme(_currentThemeName, _theme);
-
-                // 刷新主界面菜单的主题列表
-                RefreshMainFormThemeMenu();
+                ThemeManager.Files.SaveTheme(_currentThemeName, _theme, _userTheme);
+                btnRename.Enabled = btnDelete.Enabled = _userTheme = true;
 
                 // 合并保存成功和是否应用主题的弹窗
                 var result = MessageBox.Show("主题已保存 / Saved Theme: " + _currentThemeName +
@@ -529,10 +544,7 @@ namespace FanTemp.ThemeEditor
                     MessageBoxIcon.Question);
 
                 if (result == DialogResult.Yes)
-                {
                     ApplyCurrentThemeToMainForm();
-                    RefreshMainFormThemeMenu();
-                }
             }
             catch (Exception ex)
             {
@@ -543,54 +555,20 @@ namespace FanTemp.ThemeEditor
             }
         }
 
-        /// <summary>
-        /// 刷新主界面的主题菜单列表
-        /// </summary>
-        private void RefreshMainFormThemeMenu()
+        private void RefreshChangedTheme(string selected)
         {
-            // 查找主窗体实例
-            var mainForm = Application.OpenForms.OfType<MainForm>().FirstOrDefault();
-            if (mainForm != null)
-            {
-                // 调用主窗体的菜单重建方法
-                mainForm.RebuildMenus();
-            }
+            bool active = _currentThemeName.Equals(_settings.Skin, StringComparison.OrdinalIgnoreCase);
+            LoadThemeList(selected);
+            if (active) ApplyCurrentThemeToMainForm();
+            else _mainForm.RebuildMenus();
         }
 
-        /// <summary>
-        /// 应用当前主题到主窗体
-        /// </summary>
         private void ApplyCurrentThemeToMainForm()
         {
-            // 查找主窗体实例
-            var mainForm = Application.OpenForms.OfType<MainForm>().FirstOrDefault();
-            if (mainForm != null)
-            {
-                // 获取主窗体的UIController
-                var uiControllerField = typeof(MainForm).GetField("_ui",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var settingsField = typeof(MainForm).GetField("_cfg",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-                if (uiControllerField != null && settingsField != null)
-                {
-                    var uiController = uiControllerField.GetValue(mainForm) as UIController;
-                    var settings = settingsField.GetValue(mainForm) as Settings;
-
-                    if (uiController != null && settings != null)
-                    {
-                        // 更新设置中的主题名称
-                        settings.Skin = _currentThemeName;
-                        settings.Save();
-
-                        // 应用新主题
-                        uiController.ApplyTheme(_currentThemeName);
-
-                    }
-                }
-            }
+            _settings.Skin = _currentThemeName;
+            _settings.Save();
+            AppActions.ApplyThemeAndLayout(_settings, _ui, _mainForm);
         }
-
 
         // ============================================================
         // 左侧菜单功能：新建、复制、重命名、删除
@@ -602,9 +580,9 @@ namespace FanTemp.ThemeEditor
 
             try
             {
-                ThemeFileService.CreateTheme(name);
-                LoadThemeList();
-                lstThemes.SelectedItem = name;
+                ThemeManager.Files.CreateTheme(name);
+                LoadThemeList(name);
+                _mainForm.RebuildMenus();
             }
             catch (Exception ex)
             {
@@ -614,16 +592,15 @@ namespace FanTemp.ThemeEditor
 
         private void CmdRenameTheme()
         {
-            if (_currentThemeName == "") return;
+            if (!_userTheme) return;
 
             string name = InputBox("输入新的主题名称 / Rename Theme Name:", _currentThemeName);
-            if (string.IsNullOrWhiteSpace(name)) return;
+            if (string.IsNullOrWhiteSpace(name) || name.Equals(_currentThemeName, StringComparison.OrdinalIgnoreCase)) return;
 
             try
             {
-                ThemeFileService.RenameTheme(_currentThemeName, name);
-                LoadThemeList();
-                lstThemes.SelectedItem = name;
+                ThemeManager.Files.RenameTheme(_currentThemeName, name);
+                RefreshChangedTheme(name);
             }
             catch (Exception ex)
             {
@@ -640,9 +617,9 @@ namespace FanTemp.ThemeEditor
 
             try
             {
-                ThemeFileService.DuplicateTheme(_currentThemeName, name);
-                LoadThemeList();
-                lstThemes.SelectedItem = name;
+                ThemeManager.Files.DuplicateTheme(_currentThemeName, name);
+                LoadThemeList(name);
+                _mainForm.RebuildMenus();
             }
             catch (Exception ex)
             {
@@ -652,7 +629,7 @@ namespace FanTemp.ThemeEditor
 
         private void CmdDeleteTheme()
         {
-            if (_currentThemeName == "") return;
+            if (!_userTheme) return;
 
             if (MessageBox.Show($"确定删除主题 / Delete Theme: {_currentThemeName}？", "提示 / Confirm:",
                 MessageBoxButtons.YesNo) != DialogResult.Yes)
@@ -660,8 +637,8 @@ namespace FanTemp.ThemeEditor
 
             try
             {
-                ThemeFileService.DeleteTheme(_currentThemeName);
-                LoadThemeList();
+                ThemeManager.Files.DeleteTheme(_currentThemeName);
+                RefreshChangedTheme(_currentThemeName);
             }
             catch (Exception ex)
             {
@@ -716,7 +693,7 @@ namespace FanTemp.ThemeEditor
             f.Controls.Add(ok);
             f.Controls.Add(cancel);
 
-            return f.ShowDialog() == DialogResult.OK ? tb.Text : "";
+            return f.ShowDialog() == DialogResult.OK ? tb.Text.Trim() : "";
         }
     }
 }

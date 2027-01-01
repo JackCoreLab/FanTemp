@@ -99,6 +99,7 @@
     "Fallback": "하드웨어 제어 복귀를 요청했습니다",
     "ThisPC": "PC나 하드웨어를 교체한 후 팬 채널 연결을 다시 확인하세요.",
     "Description": "하드웨어 모니터링 및 팬 제어",
+    "UserGuide": "사용 설명서",
     "Stop": "제어 중지",
     "Custom": "사용자 지정",
     "Settings": "설정",

@@ -32,7 +32,12 @@ static partial class Program
     [STAThread]
     static int Main()
     {
-        try { Run(); return 0; }
+        try
+        {
+            BuiltInResources.ConfigureDisplay();
+            Run();
+            return 0;
+        }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
     }
 
@@ -41,6 +46,11 @@ static partial class Program
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        var displaySection = System.Configuration.ConfigurationManager.GetSection("System.Windows.Forms.ApplicationConfigurationSection");
+        Check(displaySection is System.Collections.Specialized.NameValueCollection options && options["DpiAwareness"] == "PerMonitorV2",
+              "WinForms reads the embedded per-monitor DPI setting");
+        foreach (var file in new[] { "PORTABLE.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "PresentMon.LICENSE.txt", "PresentMon.THIRD_PARTY.txt" })
+            Check(BuiltInResources.ReadText("docs", file).Length > 100, "offline document available: " + file);
         string dataDir = Path.Combine(AppContext.BaseDirectory, "data");
         Check(SettingsHelper.FilePath == Path.Combine(dataDir, "settings.json") &&
               PortablePaths.HardwareHistory == Path.Combine(dataDir, "HardwareHistory.json") &&
@@ -59,6 +69,8 @@ static partial class Program
         DiskChecks.Run(Check);
         MonitorChecks.Run(Check);
         CheckTaskbarSizing();
+        CheckEmbeddedThemes();
+        CheckEmbeddedPlugins();
         StartupChecks.Run(Check);
         FanSpeedChecks.Run(Check);
         CheckTrayIcon();
@@ -80,6 +92,8 @@ static partial class Program
             CheckLanguageChoices(langs, lang);
             CheckFanReview(lang);
             using var about = new AboutForm();
+            Check(Walk(about).OfType<LinkLabel>().Any(link => link.Text == LanguageManager.T("Fan.UserGuide") &&
+                link.Text != "Fan.UserGuide"), "localized offline guide link " + lang);
             string productVersion = typeof(AboutForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
             Check(productVersion.StartsWith("V", StringComparison.Ordinal) && Walk(about).Any(c => c.Text == $"FanTemp {productVersion}"), "localized About version");
             string T(string key) => LanguageManager.T("Fan." + key);
@@ -471,8 +485,7 @@ static partial class Program
         Check(live.DeepClone().PreferredCaseFan == ports[2].Value && live.PreferredCpuFan == "",
               "committed fan input survives settings round trip");
 
-        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
-            Path.Combine(AppContext.BaseDirectory, "resources", "lang", lang + ".json")));
+        using var file = System.Text.Json.JsonDocument.Parse(BuiltInResources.ReadText("lang", lang + ".json"));
         var terms = file.RootElement.GetProperty("Fan").EnumerateObject().ToArray();
         Check(terms.Length >= 100 && terms.All(t => !string.IsNullOrWhiteSpace(t.Value.GetString()) &&
             LanguageManager.T("Fan." + t.Name) == t.Value.GetString()), $"fan translations loaded for {lang}");

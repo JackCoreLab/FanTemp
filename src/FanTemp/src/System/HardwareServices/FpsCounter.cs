@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Buffers.Text;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Threading;
 
@@ -22,7 +23,7 @@ namespace FanTemp.src.SystemServices
         private string? _sessionName;
         private readonly FpsSamples _samples = new();
         private readonly FpsRenderers _renderers = new();
-        private static readonly string ExePath = Path.Combine(AppContext.BaseDirectory, "resources", "PresentMon", "PresentMon.exe");
+        private const string PresentMonSha256 = "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A";
 
         public FpsCounter(bool requested = false)
         {
@@ -88,7 +89,7 @@ namespace FanTemp.src.SystemServices
                 {
                     if (now < _retryAfter) return;
                     _retryAfter = now + 3000;
-                    if (File.Exists(ExePath) && IsAdministrator()) StartService();
+                    if (IsAdministrator()) StartService();
                     return;
                 }
 
@@ -102,7 +103,8 @@ namespace FanTemp.src.SystemServices
 
                 _samples.Expire(now);
             }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
+                IOException or UnauthorizedAccessException or System.Security.SecurityException or CryptographicException)
             {
                 Debug.WriteLine($"FPS: {ex.Message}");
                 StopService();
@@ -110,12 +112,62 @@ namespace FanTemp.src.SystemServices
             finally { Monitor.Exit(_lifecycle); }
         }
 
+        internal static FileStream OpenPresentMon(string dataDirectory)
+        {
+            using var image = typeof(FpsCounter).Assembly.GetManifestResourceStream("FanTemp.PresentMon.exe")
+                ?? throw new IOException("Missing embedded PresentMon.exe.");
+            string folder = Path.Combine(dataDirectory, "PresentMon");
+            foreach (string directory in new[] { dataDirectory, folder })
+                if ((Directory.CreateDirectory(directory).Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("PresentMon requires a local directory without links.");
+
+            string path = Path.Combine(folder, "PresentMon.exe");
+            if (OpenVerified(path, image.Length) is { } existing) return existing;
+
+            // Never truncate a running collector or expose a partially written executable.
+            string temporary = Path.Combine(folder, Path.GetRandomFileName());
+            var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            try
+            {
+                using (output) image.CopyTo(output);
+                PortablePaths.CommitFile(temporary, path);
+            }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
+            }
+            return OpenVerified(path, image.Length) ?? throw new IOException("Invalid PresentMon.exe.");
+        }
+
+        private static FileStream? OpenVerified(string path, long length)
+        {
+            if (!File.Exists(path)) return null;
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("PresentMon.exe cannot be a link.");
+
+            using var sha = SHA256.Create();
+            var file = File.OpenRead(path);
+            bool verified = false;
+            try
+            {
+                if (file.Length != length || BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "") != PresentMonSha256)
+                    return null;
+                file.Position = 0;
+                verified = true;
+                return file;
+            }
+            finally { if (!verified) file.Dispose(); }
+        }
+
         private void StartService()
         {
+            // Hold a read-only share through CreateProcess to prevent writes or replacement after hashing.
+            using var collector = OpenPresentMon(PortablePaths.DataDirectory);
             string session = $"FanTemp_FPS_{Guid.NewGuid():N}";
             var process = Process.Start(new ProcessStartInfo
             {
-                FileName = ExePath,
+                FileName = collector.Name,
                 Arguments = $"--session_name {session} --output_stdout --no_console_stats " +
                     "--no_track_gpu --no_track_display --no_track_input --v1_metrics",
                 UseShellExecute = false,

@@ -99,6 +99,7 @@
     "Fallback": "已要求恢復硬體控制",
     "ThisPC": "更換電腦或硬體後，請重新確認風扇配對。",
     "Description": "硬體監控與風扇控制",
+    "UserGuide": "使用說明",
     "Stop": "停止控制",
     "Custom": "自訂",
     "Settings": "設定",

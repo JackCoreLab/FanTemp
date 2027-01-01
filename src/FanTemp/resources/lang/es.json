@@ -99,6 +99,7 @@
     "Fallback": "Se solicitó devolver el control al hardware",
     "ThisPC": "Si cambias de equipo o de hardware, comprueba de nuevo los ventiladores vinculados.",
     "Description": "Monitorización del hardware y control de ventiladores",
+    "UserGuide": "Guía de uso",
     "Stop": "Detener control",
     "Custom": "Personalizado",
     "Settings": "Ajustes",

@@ -33,57 +33,43 @@ namespace FanTemp.src.Plugins
             _executor = new PluginExecutor();
         }
 
-        public void LoadPlugins(string directoryPath)
+        internal static List<PluginTemplate> ReadTemplates(string directoryPath)
         {
-            if (!Directory.Exists(directoryPath))
-            {
-                try { Directory.CreateDirectory(directoryPath); } catch { }
-                return;
-            }
+            var local = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(directoryPath))
+                foreach (var path in Directory.EnumerateFiles(directoryPath, PluginConstants.CONFIG_EXT))
+                    local[Path.GetFileName(path)] = path;
 
-            // 1. 加载模版
-            _templates.Clear();
-            var files = Directory.GetFiles(directoryPath, PluginConstants.CONFIG_EXT);
-            foreach (var file in files)
+            // 同名文件优先使用用户版本。同一模板 ID 只注册一次。
+            var templates = new List<PluginTemplate>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in local.Keys.Union(BuiltInResources.Names("plugins"), StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    var json = File.ReadAllText(file);
+                    var json = local.TryGetValue(file, out var path)
+                        ? File.ReadAllText(path)
+                        : BuiltInResources.ReadText("plugins", file);
                     var tmpl = JsonSerializer.Deserialize<PluginTemplate>(json);
-                    if (tmpl != null && !string.IsNullOrEmpty(tmpl.Id))
-                    {
-                        _templates.Add(tmpl);
-                    }
+                    if (tmpl != null && !string.IsNullOrEmpty(tmpl.Id) && ids.Add(tmpl.Id))
+                        templates.Add(tmpl);
                 }
                 catch (Exception ex)
                 {
                     System.Diagnostics.Debug.WriteLine($"Failed to load plugin {file}: {ex.Message}");
                 }
             }
+            return templates;
+        }
 
-            // 2. 自动同步逻辑 (确保新插件出现在配置中，且已删除的插件被清理)
+        public void LoadPlugins()
+        {
+            _templates.Clear();
+            _templates.AddRange(ReadTemplates(Path.Combine(PortablePaths.DataDirectory, "plugins")));
+
+            // 仅为新增模板创建实例。用户模板缺失或暂时无法解析时保留配置和监控项。
             var settings = Settings.Load();
             bool changed = false;
-
-            // [新增] 清理失效的插件实例 (Template 不存在的)
-            var instancesToRemove = new List<PluginInstanceConfig>();
-            foreach (var inst in settings.PluginInstances)
-            {
-                if (!_templates.Any(t => t.Id == inst.TemplateId))
-                {
-                    instancesToRemove.Add(inst);
-                }
-            }
-
-            foreach (var inst in instancesToRemove)
-            {
-                settings.PluginInstances.Remove(inst);
-                // 同时清理关联的 MonitorItems
-                PluginMonitorSyncService.Instance.RemoveMonitorItems(inst.Id, saveIfChanged: false);
-                changed = true;
-            }
-
-            // [原有] 添加新插件实例
             foreach (var tmpl in _templates)
             {
                 if (!settings.PluginInstances.Any(x => x.TemplateId == tmpl.Id))

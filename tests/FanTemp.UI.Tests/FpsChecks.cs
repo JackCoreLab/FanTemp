@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using FanTemp.src.SystemServices;
+using System.Security.Cryptography;
 
 internal static class FpsChecks
 {
     public static void Run(Action<bool, string> check)
     {
+        CheckCollector(check);
         // Feed the same ten-column format used by the bundled console collector.
         // No native windows, subprocesses or tracing sessions are needed.
         var samples = new FpsSamples();
@@ -56,5 +58,54 @@ internal static class FpsChecks
         check(samples.GetFps(100, 0, 8001) == 75, "expired identifiers can be reused");
         samples.Clear();
         check(samples.GetFps(100, 0, 8002) == null, "stopped session clears its samples");
+    }
+
+    private static void CheckCollector(Action<bool, string> check)
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, $"fps-test-{Guid.NewGuid():N}");
+        string folder = Path.Combine(root, "PresentMon");
+        string path = Path.Combine(folder, "PresentMon.exe");
+        try
+        {
+            using var image = typeof(FpsCounter).Assembly.GetManifestResourceStream("FanTemp.PresentMon.exe")
+                ?? throw new InvalidOperationException("PresentMon must be embedded in FanTemp.");
+            using var sha = SHA256.Create();
+            var expected = sha.ComputeHash(image);
+            using (var first = FpsCounter.OpenPresentMon(root))
+            {
+                check(first.Name == path && sha.ComputeHash(first).SequenceEqual(expected),
+                    "the collector is extracted from the embedded image into the requested directory");
+                using var second = FpsCounter.OpenPresentMon(root);
+                check(second.Name == path, "reuse a verified collector while another reader holds it open");
+                bool protectedFile = false;
+                try { using var write = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { protectedFile = true; }
+                check(protectedFile, "the verified collector stays protected against concurrent changes");
+            }
+
+            // Preserve the byte count so only the checksum reveals the change.
+            using (var edit = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                int firstByte = edit.ReadByte();
+                edit.Position = 0;
+                edit.WriteByte((byte)(firstByte ^ 1));
+            }
+            using (var locked = File.OpenRead(path))
+            {
+                bool refused = false;
+                try { using var invalid = FpsCounter.OpenPresentMon(root); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused = true; }
+                check(refused && Directory.GetFiles(folder).Length == 1,
+                    "a locked corrupt collector is never returned and no partial file remains");
+            }
+            using var repaired = FpsCounter.OpenPresentMon(root);
+            check(sha.ComputeHash(repaired).SequenceEqual(expected), "restore a corrupt collector after it is unlocked");
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (Directory.Exists(folder)) Directory.Delete(folder);
+            if (Directory.Exists(root)) Directory.Delete(root);
+        }
     }
 }

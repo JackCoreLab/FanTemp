@@ -12,6 +12,8 @@ FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇
 
 在 Windows x64 上安装 .NET 8 SDK、.NET Framework 4.8 Developer Pack 和 PowerShell 7。构建可使用 .NET 8 SDK（已验证 8.0.423）或更高版本的 SDK。Developer Pack 提供目标框架 `net48` 的引用程序集。运行便携版只需系统安装 .NET Framework 4.8 或 4.8.1。
 
+从源码包构建时，先将 `FanTemp-V1.2.0-Source.zip` 完整解压。源码目录应包含 `FanTemp.sln`、`src/`、`tests/`、文档和许可文件。源码包不附带 SDK 或 NuGet 缓存。
+
 在 PowerShell 7 中切换到 [FanTemp.sln](FanTemp.sln) 所在目录。首次还原需要可用的 NuGet 源或已缓存的依赖。下列命令使用 PATH 中的 `dotnet`。
 
 ```powershell
@@ -45,7 +47,7 @@ dotnet build FanTemp.sln -c Release --no-restore
 | 设置窗口与通用控件 | [SettingsForm.cs](src/FanTemp/src/UI/SettingsForm.cs) | [SettingsBase.cs](src/FanTemp/src/UI/Settings/SettingsBase.cs)、[SettingsUIBuilder.cs](src/FanTemp/src/UI/Settings/SettingsUIBuilder.cs)、[LiteUI.cs](src/FanTemp/src/UI/Controls/LiteUI.cs) |
 | 风扇列表和单通道编辑 | [FanPage.cs](src/FanTemp/src/UI/Settings/FanPage.cs)、[FanPage.Editor.cs](src/FanTemp/src/UI/Settings/FanPage.Editor.cs) | 两个文件属于同一个 `FanPage` 类。曲线交互见 [FanCurveEditor.cs](src/FanTemp/src/UI/Controls/FanCurveEditor.cs)，应用前核对见 [FanReview.cs](src/FanTemp/src/UI/FanReview.cs) |
 | 风扇规则与硬件输出 | [FanSettings.cs](src/FanTemp.FanControl/FanSettings.cs)、[FanEngine.cs](src/FanTemp.FanControl/FanEngine.cs) | [FanActions.cs](src/FanTemp/src/Core/Actions/FanActions.cs) 协调应用，[FanRuntime.cs](src/FanTemp/src/System/HardwareServices/FanRuntime.cs) 采样与判定，[FanRuntimeOutputs.cs](src/FanTemp/src/System/HardwareServices/FanRuntimeOutputs.cs) 写入和交还 |
-| 语言、主题和插件 | [LanguageManager.cs](src/FanTemp/src/Core/LanguageManager.cs)、[ThemeManager.cs](src/FanTemp/src/Core/ThemeManager.cs)、[PluginManager.cs](src/FanTemp/src/Plugins/PluginManager.cs) | [resources](src/FanTemp/resources) 存放可编辑资源和编译用图标。插件模板和用户启用的插件实例分开保存 |
+| 语言、主题和插件 | [LanguageManager.cs](src/FanTemp/src/Core/LanguageManager.cs)、[ThemeManager.cs](src/FanTemp/src/Core/ThemeManager.cs)、[PluginManager.cs](src/FanTemp/src/Plugins/PluginManager.cs) | 构建时从 [resources](src/FanTemp/resources) 嵌入内置资源。自定义主题和插件模板分别放在 `data/themes/` 与 `data/plugins/`。插件实例配置保存在用户设置里 |
 
 正常构建、基础测试和运行只使用本项目的源码与依赖。修改产品代码时从 `src/` 和 `tests/` 入手。
 
@@ -70,7 +72,8 @@ dotnet build FanTemp.sln -c Release --no-restore
 - [SensorTemperature.cs](src/FanTemp/src/System/HardwareServices/SensorTemperature.cs) 统一读取有效摄氏温度。监控优先使用 CPU 封装、Tctl/Tdie 等处理器读数，缺少时使用有效核心最高温。GPU 自动显示仅用核心，告警缺少核心时仍可检查热点。主板优先系统和主板温度，排除有明确供电或内存标识的通道。初筛匿名主板通道的温度范围与已选通道分开，已选通道可读到 125°C。启用温度告警时即使相应面板项隐藏，CPU、首选 GPU 和主板仍按需刷新。风扇控制仍按所选温度源和独立的安全检查运行。
 - [SystemHardwarPage.cs](src/FanTemp/src/UI/Settings/SystemHardwarPage.cs) 在展开温度下拉时只读最近的传感器快照。显示设置保存在 `PreferredCpuTemp`、`PreferredGpuTemp`、`PreferredMoboTemp` 和 `PreferredDiskTemp`。空值为自动，`CPU.MaxCore` 表示实时最高核心，具体测点使用传感器标识。设备变更时重置相应测点。监控、任务栏和历史共用本轮显示值，`GetAlertTemperature` 单独读取默认告警测点。首次建立温控曲线时可预选同一设备上的显示测点，后续修改显示设置不改写已绑定的曲线。
 - 面板、任务栏、历史记录及风扇页复用同一轮的转速。排除 65535 RPM 未接线标记。首次读取时无转速，稍后才出现唯一可用的在转通道时，允许自动绑定到 CPU 风扇显示。仅用于监控，不能推断调速通道。
-- [FpsCounter.cs](src/FanTemp/src/System/HardwareServices/FpsCounter.cs) 按需启动 [PresentMon 2.6.1](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) 控制台程序。按进程和交换链解析 `--v1_metrics` 的十列输出，取前台进程最近一秒内提交最频繁的单条交换链，以相邻帧间隔数除以经过的秒数。无匹配时检查焦点子窗口和同名直接子进程。进入设置时可沿用仍有新帧的上一个前台进程。最后使用 dwm.exe 实际提交事件，禁止借用无关后台程序或屏幕刷新率。超过 1.5 秒无新帧的交换链不参与选择。无有效样本返回空值。连续 15 秒没有请求时停止采集，覆盖历史记录约 10 秒的采样间隔。更换版本需核对命令行、列顺序、许可证和打包脚本的 SHA-256。
+- [FpsCounter.cs](src/FanTemp/src/System/HardwareServices/FpsCounter.cs) 仅在请求 FPS 时准备 [PresentMon 2.6.1](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1)。首次使用从内嵌资源写入 `data/PresentMon/PresentMon.exe`。启动采集器前核对文件长度和 SHA-256。文件损坏时尝试替换，校验未通过或替换受阻时推迟启动，等待下一次重试。[FpsChecks.cs](tests/FanTemp.UI.Tests/FpsChecks.cs) 在独立目录测试提取、复用和修复，不启动采集器。
+- 按进程和交换链解析 PresentMon `--v1_metrics` 的十列输出，取前台进程最近一秒内提交最频繁的单条交换链，以相邻帧间隔数除以经过的秒数。无匹配时检查焦点子窗口和同名直接子进程。进入设置时可沿用仍有新帧的上一个前台进程。最后使用 dwm.exe 实际提交事件，禁止借用无关后台程序或屏幕刷新率。超过 1.5 秒无新帧的交换链不参与选择。无有效样本返回空值。连续 15 秒没有请求时停止采集，覆盖历史记录约 10 秒的采样间隔。更换 PresentMon 版本时要核对命令行、列顺序、许可证，更新采集器和打包脚本校验的 SHA-256。
 - 面板和任务栏只在格式化时将温度和百分比取整。数值、颜色和进度条来自同一读数，零值不填充。内存容量显示到 0.1 GB，速率按 KB/s、MB/s、GB/s 分别保留零、一、两位小数。
 - [HorizontalLayout.cs](src/FanTemp/src/UI/HorizontalLayout.cs) 按任务栏实际字体测量格式化后的文本。双行列宽由最宽标题、设定间距和最宽数值（含单位）相加得到。隐藏标题的行不加标题间距。只有任务栏网络上传、下载和磁盘读写按三位数字加单位（默认样本为 `999MB`）预留宽度，超过后保留各自实测最大宽度，重新创建布局时重算。独立横条仍按样本预留宽度。主面板标题由 [UIRenderer.cs](src/FanTemp/src/UI/UIRenderer.cs) 绘制应用图标及纯文本名称，托盘动画单独维护。
 - [UIController.cs](src/FanTemp/src/UI/UIController.cs) 使用单调时钟按原计划时间推进，默认每 1000 ms 启动一次采样，严重延误时重设下一次时间。一次只有一个采集任务。切换焦点、拖动、隐藏主面板或只显示任务栏都不会改变用户选择的周期。仅为可见界面绘制，风扇调速和磁盘测温仍保留各自周期。
@@ -87,30 +90,28 @@ dotnet build FanTemp.sln -c Release --no-restore
 
 ## 3. 便携目录与配置生命周期
 
-### 便携版需要保留哪些文件
+### 单文件便携版与运行数据
 
-[打包脚本](build-portable.ps1) 生成面向 Windows x64 的便携版，依赖系统的 .NET Framework 4.8 或 4.8.1。`FanTemp.exe.config` 指定从 `resources/lib` 加载随包分发的 DLL，必须和 `FanTemp.exe` 放在同一个目录。语言、主题、插件模板、PresentMon 和许可保留在 `resources`。脚本从 [PORTABLE.md](PORTABLE.md) 生成中英文纯文本说明。发布包不带开发机的用户数据。
+[打包脚本](build-portable.ps1) 生成 Windows x64 便携包。ZIP 只含 `FanTemp/FanTemp.exe`，运行依赖系统的 .NET Framework 4.8 或 4.8.1。[主项目](src/FanTemp/FanTemp.csproj) 将依赖库、语言、主题、插件模板、PresentMon、[使用说明](PORTABLE.md) 和许可文件嵌入程序。[BuiltInResources.cs](src/FanTemp/src/Core/BuiltInResources.cs) 负责加载内嵌程序集和文本资源。用户可在[「关于」页](src/FanTemp/src/UI/AboutForm.cs)查看说明和许可。
+
+将 `FanTemp.exe` 解压到可信、可写的空目录。以下示例列出运行后可能出现的文件。`data/` 按需创建，不随便携包分发。
 
 ```text
 FanTemp/
 ├── FanTemp.exe
-├── FanTemp.exe.config
-├── 使用说明(必读) - README.txt
-├── resources/
-│   ├── lib/
-│   ├── lang/
-│   ├── themes/
-│   ├── plugins/
-│   ├── PresentMon/
-│   └── licenses/
-└── data/                         首次写入时创建
+└── data/
+    ├── Display.config            首次启动时生成的 WinForms 显示配置
     ├── settings.json
     ├── HardwareHistory.json
     ├── TrafficHistory.json
-    └── FanTemp_Error.log         发生相应异常且记录成功时才有
+    ├── FanTemp_Error.log         有异常记录时
+    ├── themes/                   可选的自定义主题
+    ├── plugins/                  可选的自定义插件模板
+    └── PresentMon/
+        └── PresentMon.exe        首次需要采集 FPS 时
 ```
 
-[PortablePaths.cs](src/FanTemp/src/Core/PortablePaths.cs) 以 `AppContext.BaseDirectory` 定位数据目录。用快捷方式从其他目录启动时，仍然读取当前程序旁边的 `data`。每个解压目录有自己的一份数据。根目录中的旧版 JSON 不会自动导入。
+[PortablePaths.cs](src/FanTemp/src/Core/PortablePaths.cs) 以 `AppContext.BaseDirectory` 定位数据目录。用快捷方式从其他目录启动时，仍然读取当前程序旁的 `data/`。程序也可能在这里保存显示配置。每个解压目录有自己的一份数据，不会自动导入其他目录的设置。
 
 | 数据文件 | 内容 | 创建和保存时机 |
 | --- | --- | --- |
@@ -123,7 +124,7 @@ FanTemp/
 
 1. [Settings.cs](src/FanTemp/src/Core/Settings.cs) 提供当前配置与深拷贝。[SettingsHelper.cs](src/FanTemp/src/Core/SettingsHelper.cs) 先尝试读取主文件，失败时读取同名 `.bak`，再失败则使用默认值。主设置文件未能读取时，即使备份曾启用自动控制，本次也强制停用。主文件能读取但风扇结构无效时，只重置风扇配置。
 2. 三类 JSON 各自先写同目录的 `.tmp`。已有主文件时，程序尝试将上一份复制为 `.bak`，再用临时文件替换主文件。首次保存通常没有备份。备份只保留最近一份，复制失败也可能继续保存。`.tmp` 不参与启动恢复。
-3. 备份整套使用环境时，先停止风扇控制、核实已交还并正常退出，再复制 `data/` 和自行修改过的资源。选用的主题名在设置里，主题文件本身在 `resources/themes/`。排错时只提供脱敏信息，设置可能含网页服务口令或插件参数，勿将真实配置、备份和日志提交到仓库。
+3. 升级或迁移前先停止风扇控制、核实已交还并正常退出，备份 `data/`，保留原目录。新程序解压到独立空目录。需要沿用设置时，在首次启动前复制设置、历史及自定义主题和插件模板。让程序按需生成新的采集器。排错时只提供脱敏信息，设置可能含网页服务口令或插件参数，勿将真实配置、备份和日志提交到仓库。
 4. 只分享风扇方案时优先使用 [FanBackup.cs](src/FanTemp.FanControl/FanBackup.cs) 的 `.tfc` 格式。它保存四套方案，载入后默认停用，不授予硬件控制权限。单条曲线用 `.preset`。载入后需核对通道和温度源。
 
 ### 修改风扇字段时要验证两种文件
@@ -209,7 +210,7 @@ FanTemp/
 | 设置保存成功但实际输出未变化 | 先核对当前模式、通道目标与硬件回读，再查 `FanDevice.Waiting`、`FanRuntime.Snapshot.Error`、温源的新鲜度和 `FanDecision`。最后看 `FanOutputs.Apply` 是否仍在等待延迟、目标与上次相同，或已交还硬件 |
 | 新增一个设置项 | 修改持久化模型、默认值、草稿复制与合并、页面读写和实际使用点，验证取消、应用、重启。运行期统计字段要检查合并排除项 |
 | 增加或调整文案 | 同步 [九种语言资源](src/FanTemp/resources/lang)。缺少译文时会尝试英文回退，测试时还应检查键是否齐全、长文案和窗口缩放 |
-| 修改主题或插件 | 区分 [主题文件](src/FanTemp/resources/themes)、[插件模板](src/FanTemp/resources/plugins) 和用户设置中的实例参数。保留上游作者署名，避免把个人配置写回模板 |
+| 修改主题或插件 | 内置[主题](src/FanTemp/resources/themes)和[插件模板](src/FanTemp/resources/plugins)随程序编译。[ThemeFileService.cs](src/FanTemp/src/ThemeEditor/ThemeFileService.cs) 保存主题到 `data/themes/`，插件模板可放在 `data/plugins/`。同名 JSON 优先于内置内容。移走自定义文件后重新启动即可恢复内置主题或模板。保留上游作者署名，避免把用户的插件实例参数写回模板 |
 
 **联网功能**　[PluginExecutor.cs](src/FanTemp/src/Plugins/PluginExecutor.cs) 和 [NetworkSpeedTester.cs](src/FanTemp/src/Core/NetworkSpeedTester.cs) 使用系统默认的 HTTPS 证书校验。修改请求或代理设置时，应同时检查直连与代理路径，确认无效证书会被拒绝。日常本地监控和调速无需启用联网功能。
 
@@ -223,16 +224,17 @@ FanTemp/
 
 - 脚本从 PATH 查找 `dotnet`，要求 .NET 8 SDK 或更高版本，使用项目内的 `.tools/packages` 作为 NuGet 包缓存。首次执行时让脚本完成还原。只有在依赖已按该缓存路径还原后才使用 `-NoRestore`。
 - `./build-portable.ps1 -BuildOnly` 只在 `dist/` 生成便携版目录，省略 `-BuildOnly` 才会生成便携版和源码 ZIP。
+- 验证单文件启动时，可在独立空目录中放入便携版的 `FanTemp.exe`，再从界面测试的编译目录复制 `FanTemp.UI.Tests.exe` 和测试专用的 `System.Reflection.DispatchProxy.dll`。只运行测试程序，检查没有外置应用依赖、配置文件和资源目录时的加载行为。
 - `dist/` 存放解压版。遇到重名目录会给新目录加时间后缀。使用脚本输出的 EXE 路径，避免误开旧目录。
 - 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.2.0` 对应关于页面 `V1.2.0`、Windows 文件版本和应用清单版本 `1.2.0.0`，发布时使用 Git 标签 `v1.2.0`。发版时同步说明文档中的版本号，在 GitHub Releases 发布更新说明和下载包。英文主页 `README.md` 和中文介绍 `README.zh-CN.md` 只保留通用项目介绍，不添加产品版本号、更新记录或下载入口。
 - `发布/` 中只保留最新的 `FanTemp-V1.2.0-Portable-win-x64.zip` 和 `FanTemp-V1.2.0-Source.zip`。脚本校验两个包后再成套替换，替换失败会尝试恢复上一套。跨版本打包时，上一版完整发布包会归档到 `.tools/release-history-时间戳/`。打包不会上传 GitHub。
-- 便携包的文件清单和源码包的 `$sourceEntries` 分开维护。升级依赖后要检查 `$libraries` 是否覆盖新增 DLL 及语言资源。源码 ZIP 包含 `FanTemp.sln`、`src/FanTemp/App.config`、本指南、中英文 README 和界面截图。增加新资源类型、项目或文档时，应检查是否需要纳入相应清单。
+- 便携 ZIP 只收录 `FanTemp/FanTemp.exe`。升级依赖时检查运行所需的 DLL 是否已嵌入。源码 ZIP 由 `$sourceEntries` 收集构建、测试所需文件，包括 `FanTemp.sln`、`src/FanTemp/App.config`、内嵌资源、许可、说明文档和截图。增加新资源类型、项目或文档时，同步核对主项目的嵌入项和源码包清单。
 
 ### 改动后的最小验证
 
 - **配置路径**　在独立可写目录验证首次保存、修改后再次保存、重启读取和备份。只用测试数据模拟损坏主文件，确认恢复时自动控制停用。
 - **控制逻辑**　先运行规则与模拟硬件测试。重点检查缺失温源、重复标识、目标变动、延迟、写入失败、停止及恢复失败。实机验证单独记录设备、接口、驱动和交还结果。
 - **界面**　运行离屏测试，检查九种语言、窗口缩放、滚动、列表转速归零和恢复、核对页返回及取消。真实系统托盘、不同 DPI 和多显示器仍需实际桌面验证。
-- **交付物**　将两个 ZIP 分别解压到独立的空目录，确认便携包只有一个启动入口，双语说明、资源和许可完整，无用户数据。用解压出的源码独立编译和测试，检查是否误依赖了本地参考目录。
+- **交付物**　将两个 ZIP 分别解压到独立的可信空目录。确认便携 ZIP 中只有 `FanTemp/FanTemp.exe`，在「关于」页能查看双语说明和许可。验证首次运行时未启用 FPS 就不会提取 PresentMon，并检查自定义主题的覆盖与恢复。在源码包解压目录按第 1 节独立编译和测试，检查是否误依赖本地参考目录。
 
-修改配置路径、支持范围、控制行为、资源结构或构建方式后，同步修订本指南对应章节。用户操作变化还需更新 [PORTABLE.md](PORTABLE.md)，便携包中的 TXT 由该文件生成。不要直接修改 `dist/` 中的生成文件来修复源码问题。
+修改配置路径、支持范围、控制行为、资源结构或构建方式后，同步修订本指南对应章节。用户操作变化还需更新 [PORTABLE.md](PORTABLE.md)，重新构建后才能在「关于」页看到新版说明。不要直接修改 `dist/` 中的生成文件来修复源码问题。

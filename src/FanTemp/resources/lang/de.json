@@ -99,6 +99,7 @@
     "Fallback": "Rückgabe der Steuerung an das Gerät angefordert",
     "ThisPC": "Nach einem PC- oder Hardwarewechsel die Lüfterzuordnungen erneut prüfen.",
     "Description": "Hardwareüberwachung und Lüftersteuerung",
+    "UserGuide": "Handbuch",
     "Stop": "Steuerung stoppen",
     "Custom": "Eigene",
     "Settings": "Einstellungen",

@@ -370,7 +370,7 @@ namespace FanTemp
             // 主题编辑器 (独立窗口，保持原样)
             var themeEditor = new ToolStripMenuItem(LanguageManager.T("Menu.ThemeEditor"));
             themeEditor.Image = Properties.Resources.ThemeIcon;
-            themeEditor.Click += (_, __) => new ThemeEditor.ThemeEditorForm().Show();
+            themeEditor.Click += (_, __) => new ThemeEditor.ThemeEditorForm(form, cfg, ui).Show();
             themeRoot.DropDownItems.Add(themeEditor);
             themeRoot.DropDownItems.Add(new ToolStripSeparator());
 

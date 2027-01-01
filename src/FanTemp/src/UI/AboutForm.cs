@@ -16,7 +16,7 @@ public sealed class AboutForm : Form
         MaximizeBox = MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
-        ClientSize = new Size(420, 294);
+        ClientSize = new Size(420, 324);
         BackColor = UIColors.CardBg;
         Font = UIFonts.Regular(10);
         var items = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 18, 20, 15), FlowDirection = FlowDirection.TopDown, WrapContents = false };
@@ -31,10 +31,34 @@ public sealed class AboutForm : Form
             link.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo("https://github.com/" + repo) { UseShellExecute = true });
             items.Controls.Add(link);
         }
-        items.Controls.Add(new Label { Text = "GPL-3.0   ·   THIRD-PARTY-NOTICES.md", AutoSize = true, ForeColor = UIColors.TextSub, Margin = new Padding(3, 14, 0, 0) });
-        var ok = new LiteButton(LanguageManager.T("Menu.OK"), true) { DialogResult = DialogResult.OK, Location = new Point(316, 242) };
+        var guide = new LinkLabel { Text = LanguageManager.T("Fan.UserGuide"), AutoSize = true, Margin = new Padding(3, 12, 0, 3) };
+        guide.LinkClicked += (_, _) => ShowDocument(guide.Text, "PORTABLE.md");
+        items.Controls.Add(guide);
+        var licenses = new LinkLabel { Text = "GPL-3.0   ·   THIRD-PARTY-NOTICES.md", AutoSize = true };
+        licenses.LinkClicked += (_, _) => ShowDocument(licenses.Text, "LICENSE", "THIRD-PARTY-NOTICES.md",
+            "PresentMon.LICENSE.txt", "PresentMon.THIRD_PARTY.txt");
+        items.Controls.Add(licenses);
+        var ok = new LiteButton(LanguageManager.T("Menu.OK"), true) { DialogResult = DialogResult.OK, Location = new Point(316, 272) };
         Controls.Add(ok);
         ok.BringToFront();
         AcceptButton = CancelButton = ok;
+    }
+
+    private void ShowDocument(string title, params string[] files)
+    {
+        using var viewer = new Form
+        {
+            Text = title, Icon = Icon, StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(760, 540), Font = Font, MinimizeBox = false
+        };
+        viewer.Controls.Add(new TextBox
+        {
+            Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical,
+            MaxLength = 0, HideSelection = true,
+            BackColor = UIColors.CardBg, ForeColor = ForeColor, BorderStyle = BorderStyle.None,
+            Text = string.Join("\n\n", files.Select(file => BuiltInResources.ReadText("docs", file)))
+                .Replace("\r\n", "\n").Replace("\n", "\r\n")
+        });
+        viewer.ShowDialog(this);
     }
 }

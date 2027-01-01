@@ -8,42 +8,26 @@ param(
 $ErrorActionPreference = 'Stop'
 $dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 $project = Join-Path $PSScriptRoot 'src/FanTemp/FanTemp.csproj'
-$guide = Join-Path $PSScriptRoot 'PORTABLE.md'
-$guideName = '使用说明(必读) - README.txt'
-if (-not (Test-Path -LiteralPath $guide -PathType Leaf)) { throw "缺少 $guide" }
-
 $props = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src/Directory.Build.props') -Raw)
 $version = $props.Project.PropertyGroup.Version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw '版本号应为主版本号.次版本号.修订号。' }
 $name = "FanTemp-V$version"
 $languageFiles = @('de', 'en', 'es', 'fr', 'ja', 'ko', 'ru', 'zh-tw', 'zh') | ForEach-Object { "resources/lang/$_.json" }
 
-# 同一份中英文说明供源码和便携版使用。TXT 可以直接用记事本打开。
-$instructions = (Get-Content -LiteralPath $guide -Raw -Encoding utf8) -replace '(?m)^#{1,3} ', ''
-$instructions = $instructions.Replace('**', '').Replace('`', '')
-
-# 依赖由 FanTemp.exe.config 指向 resources/lib。只复制明确列出的文件。
-$libraries = @(
-    'FanTemp.FanControl', 'LibreHardwareMonitorLib', 'HidSharp', 'BlackSharp.Core', 'RAMSPDToolkit-NDD',
-    'DiskInfoToolkit', 'de-DE/DiskInfoToolkit.resources', 'es-ES/DiskInfoToolkit.resources',
-    'Microsoft.Bcl.AsyncInterfaces', 'Microsoft.Bcl.HashCode', 'System.Buffers', 'System.CodeDom',
-    'System.Collections.Immutable', 'System.Formats.Nrbf', 'System.IO.Pipelines', 'System.Memory',
-    'System.Numerics.Vectors', 'System.Reflection.Metadata', 'System.Resources.Extensions',
-    'System.Runtime.CompilerServices.Unsafe', 'System.Security.AccessControl', 'System.Security.Principal.Windows',
-    'System.Text.Encodings.Web', 'System.Text.Json', 'System.Threading.AccessControl', 'System.Threading.Tasks.Extensions'
-) | ForEach-Object { "resources/lib/$_.dll" }
 $fpsFiles = @('resources/PresentMon/PresentMon.exe', 'resources/PresentMon/LICENSE.txt', 'resources/PresentMon/THIRD_PARTY.txt')
-$required = @(
-    'FanTemp.exe', 'FanTemp.exe.config',
-    'resources/licenses/LICENSE', 'resources/licenses/THIRD-PARTY-NOTICES.md'
-) + $languageFiles + $fpsFiles + $libraries
-foreach ($group in 'themes', 'plugins') {
-    $folder = Join-Path $PSScriptRoot "src/FanTemp/resources/$group"
-    $templates = @(Get-ChildItem -LiteralPath $folder -File -Filter '*.json')
-    if (!$templates.Count) { throw "缺少资源 $folder" }
-    $required += $templates | ForEach-Object { "resources/$group/$($_.Name)" }
+$required = @('FanTemp.exe')
+
+# 单文件发布必须包含真实运行库、全部内置模板和离线说明。检查嵌入字节，不运行程序。
+function Test-FanTempResource($assembly, [string]$resource, [string]$source) {
+    $stream = $assembly.GetManifestResourceStream($resource)
+    if (!$stream) { throw "缺少内嵌资源 $resource" }
+    try {
+        if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+            throw "内嵌资源与源文件不一致 $resource"
+        }
+    }
+    finally { $stream.Dispose() }
 }
-if ('resources/themes/DarkFlat_Classic.json' -notin $required) { throw '缺少默认主题' }
 
 # 便携版使用 Windows 上的 .NET Framework。BuildOnly 只生成解压目录。
 $oldHome = $env:DOTNET_CLI_HOME
@@ -67,37 +51,37 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败，退出码 $LASTEXITCODE" }
 
     $build = Join-Path $PSScriptRoot 'src/FanTemp/bin/Release/net48'
-    foreach ($relative in $required) {
-        $source = Join-Path $build ($relative -replace '^resources/lib/', '')
-        $target = Join-Path $output $relative
-        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-        [IO.File]::Copy($source, $target)
+    $exe = Join-Path $output 'FanTemp.exe'
+    [IO.File]::Copy((Join-Path $build 'FanTemp.exe'), $exe)
+    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+    $app = Join-Path $PSScriptRoot 'src/FanTemp'
+    Test-FanTempResource $assembly 'FanTemp.App.config' (Join-Path $app 'App.config')
+    foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'PORTABLE.md') {
+        Test-FanTempResource $assembly "FanTemp.docs.$doc" (Join-Path $PSScriptRoot $doc)
     }
-    $lhm = Join-Path $env:NUGET_PACKAGES 'librehardwaremonitorlib/0.9.7-pre686/runtimes/win-x64/lib/net472/LibreHardwareMonitorLib.dll'
-    if ((Get-FileHash -LiteralPath (Join-Path $output 'resources/lib/LibreHardwareMonitorLib.dll')).Hash -ne
-        (Get-FileHash -LiteralPath $lhm).Hash) { throw '硬件库与 Windows x64 运行版本不一致。' }
-    [IO.File]::WriteAllText((Join-Path $output $guideName), $instructions, [Text.UTF8Encoding]::new($false))
-    $required += $guideName
-
-    if ((Get-FileHash -LiteralPath (Join-Path $output $fpsFiles[0])).Hash -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
+    foreach ($doc in 'LICENSE.txt', 'THIRD_PARTY.txt') {
+        Test-FanTempResource $assembly "FanTemp.docs.PresentMon.$doc" (Join-Path $app "resources/PresentMon/$doc")
+    }
+    $presentMon = Join-Path $app $fpsFiles[0]
+    if ((Get-FileHash -LiteralPath $presentMon).Hash -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
         throw 'PresentMon 2.6.1 x64 SHA-256 校验失败'
     }
-    foreach ($relative in $required) {
-        $path = Join-Path $output $relative
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
-            throw "发布文件缺失或为空 $relative"
+    Test-FanTempResource $assembly 'FanTemp.PresentMon.exe' $presentMon
+    foreach ($group in 'lang', 'themes', 'plugins') {
+        $templates = @(Get-ChildItem -LiteralPath (Join-Path $app "resources/$group") -File -Filter '*.json')
+        if (!$templates.Count) { throw "缺少资源 $group" }
+        if ($group -eq 'themes' -and 'DarkFlat_Classic.json' -cnotin $templates.Name) { throw '缺少默认主题' }
+        if ($group -eq 'lang' -and (Compare-Object $languageFiles @($templates | ForEach-Object { "resources/lang/$($_.Name)" }))) {
+            throw '语言清单不一致'
+        }
+        foreach ($file in $templates) {
+            Test-FanTempResource $assembly "FanTemp.$group.$($file.Name)" $file.FullName
         }
     }
-    $files = Get-ChildItem -LiteralPath $output -Recurse -File -Force | Sort-Object FullName
-    foreach ($file in $files) {
-        $relative = [IO.Path]::GetRelativePath($output, $file.FullName).Replace('\', '/')
-        if ($file.Name -like 'settings.json*' -or $file.Name -like '*History.json' -or
-            $file.Name -like 'LiteMonitor.Updater.*' -or $file.Name -like 'PawnIO_setup.*') {
-            throw "发现用户数据或外部安装程序，停止打包 $relative"
-        }
-        if ($relative -cnotin $required) {
-            throw "发现意外文件，停止打包 $relative"
-        }
+    $lhm = Join-Path $env:NUGET_PACKAGES 'librehardwaremonitorlib/0.9.7-pre686/runtimes/win-x64/lib/net472/LibreHardwareMonitorLib.dll'
+    Test-FanTempResource $assembly 'FanTemp.lib.LibreHardwareMonitorLib.dll' $lhm
+    foreach ($library in 'FanTemp.FanControl', 'System.Text.Json', 'System.Resources.Extensions') {
+        Test-FanTempResource $assembly "FanTemp.lib.$library.dll" (Join-Path $build "$library.dll")
     }
 
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'FanTemp.exe'))

@@ -28,11 +28,26 @@
     <ProjectReference Include="../FanTemp.FanControl/FanTemp.FanControl.csproj" />
     <InternalsVisibleTo Include="FanTemp.UI.Tests" />
     <EmbeddedResource Include="resources/assets/tray-*.ico" LogicalName="Tray.%(Filename)%(Extension)" />
-    <Content Include="resources/lang/*.json;resources/themes/*.json;resources/plugins/*.json"
-             CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="resources/PresentMon/PresentMon.exe;resources/PresentMon/LICENSE.txt;resources/PresentMon/THIRD_PARTY.txt"
-             CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md" Link="resources/licenses/%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="resources/lang/*.json" LogicalName="FanTemp.lang.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="resources/themes/*.json" LogicalName="FanTemp.themes.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="resources/plugins/*.json" LogicalName="FanTemp.plugins.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="resources/PresentMon/PresentMon.exe" LogicalName="FanTemp.PresentMon.exe" />
+    <EmbeddedResource Include="resources/PresentMon/LICENSE.txt;resources/PresentMon/THIRD_PARTY.txt"
+                      LogicalName="FanTemp.docs.PresentMon.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md;../../PORTABLE.md"
+                      LogicalName="FanTemp.docs.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="App.config" LogicalName="FanTemp.App.config" />
   </ItemGroup>
+  <!-- Resolve the runtime assemblies, including the Windows x64 hardware library,
+       before collecting resources. Never embed the package's reference assemblies. -->
+  <Target Name="EmbedRuntimeLibraries" BeforeTargets="PrepareResourceNames" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'">
+        <LogicalName>FanTemp.lib.%(ReferenceCopyLocalPaths.DestinationSubDirectory)%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)</LogicalName>
+        <WithCulture>false</WithCulture>
+        <Culture></Culture>
+        <Type>Non-Resx</Type>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
 </Project>

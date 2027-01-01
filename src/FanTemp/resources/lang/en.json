@@ -99,6 +99,7 @@
     "Fallback": "Hardware control requested",
     "ThisPC": "After changing computers or hardware, verify the fan bindings again.",
     "Description": "Hardware monitoring and fan control",
+    "UserGuide": "User guide",
     "Stop": "Stop control",
     "Custom": "Custom",
     "Settings": "Settings",

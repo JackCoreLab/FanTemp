@@ -8,8 +8,8 @@
 
 新配置默认关闭风扇控制。只看温度、转速或帧率时，保持关闭即可。需要调速时，请先读第 4、5 节。
 
-1. 在 Windows x64 上确认系统已安装 .NET Framework 4.8 或 4.8.1。将便携包完整解压到可写的空文件夹。不要在压缩包内、系统临时目录或只读目录中运行。升级时使用新文件夹，保留旧目录和数据。
-2. 双击 `FanTemp.exe` 启动。请将 `FanTemp.exe.config` 和整个 `resources` 文件夹保留在程序旁。配置文件指定了 `resources/lib` 中的依赖库位置。只复制 EXE 可能导致无法启动或缺少语言、主题等资源。程序会请求管理员权限，不会自动安装运行环境或驱动。
+1. 在 Windows x64 上确认系统已安装 .NET Framework 4.8 或 4.8.1。便携包内只有 `FanTemp/FanTemp.exe`。把它解压到你信任且有写入权限的空文件夹。请勿直接在压缩包、系统临时目录或多人可写的共享目录中运行。
+2. 双击 `FanTemp.exe` 启动。程序会请求管理员权限，不会自动安装运行环境或驱动。语言、主题、插件模板和所需的程序库均已内置。可在「关于」页查看使用说明和许可。
 3. 右击监控面板或托盘图标，选择「设置面板」。窗口可拖动边缘调整大小或最大化。首次启动跟随系统显示语言，无法匹配时使用英文。在右键菜单的「语言/Language」可离线切换九种语言，也可在「硬件与系统」选择语言后点「应用」。
 4. 在「监控项显示」分别设置「主界面」和「任务栏 / 横条模式」。CPU 和 GPU 的频率、功耗、电压、风扇转速以及实时帧率默认隐藏。如果任务栏列表缺少项目，先取消「仅看显示项」。勾选需要的项目，点「应用」。
 5. 在「硬件与系统 → 硬件与传感器设置」选择数据来源。选择来源不会自动勾选监控项，也不会改变风扇控制通道。
@@ -37,7 +37,7 @@
 - **硬件参数校准**　在「硬件与系统」中查看进度条上限。「自动」表示读取到了匹配的硬件或驱动参数，「默认」表示使用软件预设值。直接修改任一数值并应用后，该项显示「手动」。清空输入框或点击 ↺ 可恢复自动识别，无法识别时使用默认值。校准只影响显示，不改变硬件功耗限制、风扇控制或告警阈值。
 - **功耗和电压**　独显功耗优先取板卡或封装读数，AMD 核显及类型不明的 AMD 显卡只取可信的图形核心功耗。能唯一匹配 NVIDIA 显卡但缺少直接读数时，尝试取驱动最近一秒有效总功耗样本的平均值。GPU 电压取决于硬件和驱动支持。电池充电为正，放电为负。
 - **单位**　温度和百分比按整数显示。内存用量以 GB 显示一位小数。网速和磁盘读写速率以 KB/s、MB/s、GB/s 显示时分别保留零位、一位、两位小数，任务栏默认省略 /s。
-- **实时帧率**　启用后请等待数秒。随包的 PresentMon 统计前台游戏或应用最近一秒的提交帧率。打开 FanTemp 设置时，原应用仍在渲染就可继续跟踪。没有可用的前台帧时使用桌面合成帧率。静止画面、样本不足或采集失败时可能显示 `--`。无需另装 RTSS。
+- **实时帧率**　首次启用时，FanTemp 会从程序中提取 `data/PresentMon/PresentMon.exe`，请等待数秒。PresentMon 统计前台游戏或应用最近一秒的提交帧率。打开 FanTemp 设置时，原应用仍在渲染就可继续跟踪。没有可用的前台帧时使用桌面合成帧率。静止画面、样本不足或采集失败时可能显示 `--`。无需另装 RTSS。
 - **已开机**　按整分钟显示，包含睡眠和休眠。重启或关机后快速启动会重新计时。锁屏、切换用户或重开软件不会重置。启动校准时可能短暂显示 `--`。若 Windows 系统日志不可读或缺少启动记录，改用内核累计时间，快速启动后可能包含上一次运行的时长。
 
 ### 4. 辨认风扇和水泵
@@ -76,8 +76,9 @@
 
 - **单条曲线**　「温控曲线 · 预览」可离线编辑并保存 `.preset`，不会调速。文件包含曲线和相关参数，不含设备绑定。载入预设时保留当前规则的温度源。
 - **四个模式**　「备份方案」将当前草稿导出为 `.tfc`，保存位置自行选择，不包含允许接管风扇的本机确认信息。「载入方案」会替换草稿中的四个模式、采样间隔和温度源名称，并关闭草稿里的自动控制。正在运行的方案会继续执行，直到你应用更改或停止控制。
-- **全部设置**　`data` 在首次写入时创建。`data/settings.json` 保存设置，硬件和流量历史另存。主配置无法读取时，程序会尝试同目录下的 `settings.json.bak`，再失败则使用默认设置。这两种情况下自动控制均关闭。配置可能包含访问密码，请勿公开分享。
-- **升级或更换目录、电脑**　先停止风扇控制，关闭已启用的「开机启动」，再正常退出。备份整个 `data` 文件夹和 `resources` 下自定义的主题、插件。将新包完整解压到另一个空目录，勿覆盖旧目录。新目录不会自动导入旧数据。如需沿用设置，在首次运行前将备份的 `data` 文件夹复制到新的 `FanTemp.exe` 旁。保留新版的 `FanTemp.exe.config` 和 `resources/lib`。核对接线、设备和所有模式后再启用调速，按需重新开启「开机启动」。
+- **全部设置**　程序首次写入时会在 `FanTemp.exe` 旁创建 `data` 文件夹。`data/settings.json` 保存设置。硬件和流量历史、日志及显示配置也可能保存在该目录中。主配置无法读取时，程序会尝试同目录下的 `settings.json.bak`，再失败则使用默认设置。这两种情况下自动控制都会关闭。设置可能包含访问口令，请妥善保管。
+- **自定义主题和插件**　保存修改或复制的主题时，程序会将 JSON 文件写入 `data/themes/`。自定义插件模板可放在 `data/plugins/`，目录不存在时可自行创建。同名文件优先于内置版本。要恢复内置主题或模板，先退出程序，将对应的自定义文件移出文件夹，再重新启动。
+- **升级或更换目录、电脑**　先停止风扇控制，关闭已启用的「开机启动」，再正常退出。备份 `data`，保留原目录。把新程序解压到另一个空目录。程序不会自动迁移旧数据。如需沿用设置，请在首次运行前将备份中的设置、历史和自定义主题、插件模板复制到新程序旁的 `data` 中。无需复制 PresentMon。核对接线、设备和所有模式后再启用调速，按需重新开启「开机启动」。
 
 ### 7. 联网与系统工具
 
@@ -93,8 +94,8 @@
 
 Fan control is off in a new configuration. Leave it off if you only want to monitor temperatures, fan speeds or FPS. Read sections 4 and 5 before adjusting fan speeds.
 
-1. On Windows x64, check that .NET Framework 4.8 or 4.8.1 is installed. Extract the entire archive to an empty, writable folder outside the system temp folder. Do not run the app from inside the ZIP or from a read-only folder. For upgrades, use a new folder to keep your previous installation and data intact.
-2. Double-click `FanTemp.exe`. Keep `FanTemp.exe.config` and the entire `resources` folder beside it. The configuration file tells Windows where to find the libraries in `resources/lib`. Copying only the EXE can prevent startup or leave languages and themes unavailable. FanTemp requests administrator privileges. It does not install the runtime or drivers automatically.
+1. On Windows x64, check that .NET Framework 4.8 or 4.8.1 is installed. The portable ZIP contains only `FanTemp/FanTemp.exe`. Extract it to an empty folder you trust and can write to. Avoid running it inside the archive, in the system temp folder or in a shared folder others can modify.
+2. Double-click `FanTemp.exe`. FanTemp requests administrator privileges. It does not install the runtime or drivers automatically. The executable includes the required libraries, languages, themes and plugin templates. Open **About** to read the guide and licenses.
 3. Right-click the panel or tray icon and choose **Settings**. You can resize or maximize the window. FanTemp starts in your Windows display language when supported, otherwise in English. Choose **Language** in the right-click menu to switch between nine offline languages, or select a language under **System** and click **Apply**.
 4. In **Monitor Items**, choose what to show separately for **Panel** and **Taskbar / Bar**. CPU and GPU clocks, power, voltages, fan speeds and FPS are hidden by default. If items are missing from the taskbar list, clear **Enabled Only**. Select the items you want and click **Apply**.
 5. Choose your devices and sensors under **Settings → System → Source**. Choosing a source leaves the visibility of the item and the fan control bindings unchanged.
@@ -122,7 +123,7 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 - **Calibration** — In **System**, each bar shows its upper limit and source. **Auto** uses a matching hardware or driver value. **Default** uses a preset. Edit any value and apply to keep a **Manual** limit. Clear the field or click ↺ to restore automatic detection, with a preset if detection fails. Calibration affects only the display and leaves hardware power limits, fan control and alert thresholds unchanged.
 - **Power and voltage** — Discrete GPUs prefer board or package power. Integrated or unclassified AMD GPUs use only trusted graphics core power readings. For a uniquely matched NVIDIA GPU without a direct reading, FanTemp tries to average valid total power samples from the last second. GPU voltage depends on hardware and driver support. Battery charging is positive and discharging is negative.
 - **Units** — Temperatures and percentages display as whole numbers. Used RAM displays in GB with one decimal place. Network and disk rates use whole KB/s, one decimal place for MB/s and two for GB/s. The taskbar omits /s by default.
-- **FPS** — Allow a few seconds after enabling it. The bundled PresentMon measures frame submissions by the foreground game or app over the last second. When you open FanTemp settings, it can continue tracking the previous app while it renders. If no foreground frames are available, FanTemp uses desktop compositor frames. A static desktop, too few samples or a failed capture can produce `--`. No separate RTSS installation is needed.
+- **FPS** — The first time you enable FPS, FanTemp extracts `data/PresentMon/PresentMon.exe` from the app. Allow a few seconds for the first reading. PresentMon measures frame submissions by the foreground game or app over the last second. When you open FanTemp settings, it can continue tracking the previous app while it renders. If no foreground frames are available, FanTemp uses desktop compositor frames. A static desktop, too few samples or a failed capture can produce `--`. No separate RTSS installation is needed.
 - **Uptime** — Counts whole minutes since power-on, including sleep and hibernation. A restart or Fast Startup begins a new count. Locking the screen, switching users and reopening FanTemp keep the count. The panel may briefly show `--` at startup. If the Windows System log has no accessible boot record, FanTemp uses kernel uptime, which may include earlier sessions after Fast Startup.
 
 ### 4. Identifying fans and pumps
@@ -161,8 +162,9 @@ The tray notification and the **Fan control** page show the reason. An arrow poi
 
 - **One curve.** Use **Fan curve · Preview** to edit and save a `.preset` offline without adjusting any fans. It contains the curve and its parameters without device bindings. Loading a preset preserves the current rule's temperature source.
 - **All four profiles.** **Back up** exports the current draft to a `.tfc` file at a location you choose. The backup excludes permission to take control. **Load plan** replaces all four profiles, the sample interval and temperature source names in the draft and turns off automatic control there. A running plan continues until you apply changes or stop it.
-- **All settings.** FanTemp creates `data` on first write. Settings are stored in `data/settings.json`. Hardware and traffic histories are separate. If the settings file cannot be read, FanTemp tries `settings.json.bak`, then defaults. Automatic control stays off in either recovery case. Settings can contain access passwords. Keep them private.
-- **Upgrading or moving to another folder or PC.** Stop fan control, turn off **Auto Start** if enabled, and exit normally. Back up the entire `data` folder and any custom themes or plugins under `resources`. Extract the full package to a new, empty folder. Leave the old folder intact. The new installation does not import previous data automatically. To reuse settings, copy the backed-up `data` folder beside the new `FanTemp.exe` before the first launch. Keep the new `FanTemp.exe.config` and `resources/lib`. Check the wiring, devices and every profile before enabling fan control. Re-enable **Auto Start** if needed.
+- **All settings.** FanTemp creates a `data` folder beside `FanTemp.exe` on first write. Settings are stored in `data/settings.json`. The folder can also contain hardware and traffic histories, logs and display configuration. If the settings file cannot be read, FanTemp tries `settings.json.bak`, then defaults. Automatic control stays off in either recovery case. Settings can contain access passwords. Keep them private.
+- **Custom themes and plugins.** FanTemp saves edited or copied themes as JSON files in `data/themes/`. Place custom plugin templates in `data/plugins/`, creating the folder if needed. A file with the same name takes priority over the built-in version. To restore a built-in theme or template, exit FanTemp, move the custom file out of its folder and restart the app.
+- **Upgrading or moving to another folder or PC.** Stop fan control, turn off **Auto Start** if enabled, and exit normally. Back up `data` and keep the original folder intact. Extract the new executable to a separate empty folder. FanTemp does not migrate previous data automatically. To reuse your settings, copy the settings, histories, custom themes and plugin templates from the backup into `data` beside the new executable before the first launch. You can leave PresentMon out of the copy. Check the wiring, devices and every profile before enabling fan control. Re-enable **Auto Start** if needed.
 
 ### 7. Network features and system tools
 

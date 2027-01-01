@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FanTemp.ThemeEditor;
 
 namespace FanTemp.src.Core
 {
@@ -211,90 +211,26 @@ namespace FanTemp.src.Core
     {
         public static Theme Current { get; private set; } = new Theme();
         
-        // ★★★ 修改：移除 _stringPool，只保留 _colorCache ★★★
-        // private static readonly Dictionary<string, string> _stringPool ... (删除)
+        internal static ThemeFileService Files { get; } = new(Path.Combine(PortablePaths.DataDirectory, "themes"));
         private static readonly Dictionary<string, Color> _colorCache = new(32);
-        private static readonly object _lock = new object(); 
+        private static readonly object _lock = new object();
 
-        public static string ThemeDir
-        {
-            get
-            {
-                var dir = Path.Combine(AppContext.BaseDirectory, "resources/themes");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                return dir;
-            }
-        }
+        public static IEnumerable<string> GetAvailableThemes() => Files.ListThemes();
 
-        /// <summary>
-        /// 列出可用主题文件名（不含扩展名）
-        /// </summary>
-        public static IEnumerable<string> GetAvailableThemes()
-        {
-            try
-            {
-                return Directory.EnumerateFiles(ThemeDir, "*.json")
-                                .Select(Path.GetFileNameWithoutExtension)
-                                .OrderBy(n => n)
-                                .ToArray();
-            }
-            catch
-            {
-                return Array.Empty<string>();
-            }
-        }
-
-        /// <summary>
-        /// 加载指定主题：读取 JSON → 反序列化 → 构建字体 → 设置 Current。
-        /// </summary>
         public static Theme Load(string name)
         {
             try
             {
-                var path = Path.Combine(ThemeDir, $"{name}.json");
-                if (!File.Exists(path))
-                    throw new FileNotFoundException("Theme json not found", path);
-
-                var json = File.ReadAllText(path);
-                var theme = JsonSerializer.Deserialize<Theme>(json, new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true,
-                    IgnoreReadOnlyProperties = true,
-                    AllowTrailingCommas = true
-                });
-
-                if (theme == null)
-                    throw new Exception("Theme parse failed.");
-                
-                if (theme.Font != null)
-                {
-                    theme.Font.Family = UIUtils.Intern(theme.Font.Family);
-                    if (!string.IsNullOrEmpty(theme.Font.ValueFamily))
-                    {
-                        theme.Font.ValueFamily = UIUtils.Intern(theme.Font.ValueFamily);
-                    }
-                }
-                // 构建运行期字体
-                theme.BuildFonts();
-
-                Current = theme;
-                Console.WriteLine($"[ThemeManager] Loaded theme: {theme.Name} (v{theme.Version})");
-
-                return theme;
+                Current = Files.LoadTheme(name);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
             {
-                // 兜底主题，保证程序可继续运行
-                Console.WriteLine($"[ThemeManager] Load error: {ex.Message}");
-                var fallback = new Theme();
-                fallback.BuildFonts();
-                Current = fallback;
-                return fallback;
+                // A missing or invalid custom theme must not overwrite the user's file.
+                System.Diagnostics.Debug.WriteLine($"[ThemeManager] Load error: {ex.Message}");
+                Current = ThemeFileService.LoadDefault();
             }
+            return Current;
         }
-        
-        // ★★★ 修改：删除私有 Intern 方法 ★★★
-        // private static string Intern(string str) ... (删除)
 
         public static Color ParseColor(string colorStr)
         {

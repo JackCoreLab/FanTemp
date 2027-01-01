@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text.Json;
 
 namespace FanTemp.src.Core
@@ -15,8 +14,7 @@ namespace FanTemp.src.Core
             ("zh-tw", "繁體中文"), ("zh", "简体中文")
         ];
 
-        internal static (string Code, string Name)[] AvailableLanguages() =>
-            Languages.Where(language => File.Exists(Path.Combine(LangDir, language.Code + ".json"))).ToArray();
+        internal static (string Code, string Name)[] AvailableLanguages() => Languages.ToArray();
 
         internal static string ResolveCode(string? locale)
         {
@@ -30,16 +28,6 @@ namespace FanTemp.src.Core
 
         // ★★★ 1. 新增：用户自定义覆盖字典 ★★★
         private static Dictionary<string, string> _overrides = new();
-
-        private static string LangDir
-        {
-            get
-            {
-                var dir = Path.Combine(AppContext.BaseDirectory, "resources/lang");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                return dir;
-            }
-        }
 
         public static void Load(string langCode)
         {
@@ -75,8 +63,7 @@ namespace FanTemp.src.Core
         {
             try
             {
-                var path = Path.Combine(LangDir, $"{langCode}.json");
-                var json = File.ReadAllText(path);
+                var json = BuiltInResources.ReadText("lang", langCode + ".json");
                 using var doc = JsonDocument.Parse(json);
                 return Flatten(doc.RootElement);
             }

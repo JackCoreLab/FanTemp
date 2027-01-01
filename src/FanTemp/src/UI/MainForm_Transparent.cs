@@ -137,7 +137,7 @@ namespace FanTemp
 
             TrafficLogger.Load();
             HardwareHistoryLogger.Load();
-            src.Plugins.PluginManager.Instance.LoadPlugins(Path.Combine(AppContext.BaseDirectory, "resources", "plugins"));
+            src.Plugins.PluginManager.Instance.LoadPlugins();
             src.Plugins.PluginManager.Instance.Start();
             _ui = new UIController(_cfg, this);
             new src.WebServer.LiteWebServer(_cfg);
