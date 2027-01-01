@@ -194,7 +194,8 @@ namespace FanTemp.src.SystemServices
             if (!string.IsNullOrEmpty(_cfg.PreferredDisk)) return false;
             // Automatic rates cover all disks. A missing direction must never select a single drive.
             (_tickCache["DISK.Read"], _tickCache["DISK.Write"]) = _perfManager.GetDiskRates(_cfg.PreferSystemCounters);
-            if (_cfg.PreferSystemCounters && _perfManager.IsInitialized && _perfManager.GetDiskActive() is float active)
+            if (_cfg.PreferSystemCounters && _perfManager.IsInitialized &&
+                (_cfg.WebServerEnabled || _cfg.IsAnyEnabled("DISK.Activity")) && _perfManager.GetDiskActive() is float active)
                 _tickCache["DISK.Activity"] = Math.Min(active, 100);
             return true;
         }

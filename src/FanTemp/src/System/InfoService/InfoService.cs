@@ -91,8 +91,7 @@ namespace FanTemp.src.SystemServices.InfoService
         public void InjectValue(string key, string value)
         {
             if (string.IsNullOrEmpty(key)) return;
-            // [Optimization] Intern keys and values from external injections
-            SetData(UIUtils.Intern(key), value);
+            SetData(key, value);
         }
 
         /// <summary>
@@ -207,19 +206,8 @@ namespace FanTemp.src.SystemServices.InfoService
 
         private void SetData(string key, string value)
         {
-            lock (_lock)
-            {
-                // [Optimization] Intern values to reduce duplicates (e.g. "KB/s", "luffy-pc")
-                // [Fix] Do NOT intern dynamic time strings (Time, Uptime) as they change constantly and pollute the pool
-                if (key == KEY_TIME || key == KEY_UPTIME)
-                {
-                    _data[key] = value;
-                }
-                else
-                {
-                    _data[key] = UIUtils.Intern(value);
-                }
-            }
+            // Plugin values change frequently. Retain only the latest reading per key.
+            lock (_lock) _data[key] = value ?? string.Empty;
         }
     }
 }

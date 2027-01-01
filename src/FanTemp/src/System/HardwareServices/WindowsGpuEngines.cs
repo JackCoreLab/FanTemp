@@ -7,8 +7,7 @@ namespace FanTemp.src.SystemServices;
 // instance once, so even identically named adapters cannot contribute to each other.
 internal sealed class WindowsGpuEngines : IDisposable
 {
-    private nint _query;
-    private readonly nint _counter;
+    private readonly PdhQuery? _query;
     private readonly EngineTotals? _totals;
     private byte[] _buffer = [];
 
@@ -35,9 +34,9 @@ internal sealed class WindowsGpuEngines : IDisposable
         try
         {
             ulong luid = AdapterLuid(deviceId);
-            if (luid == 0 || PdhOpenQueryW(0, 0, out var query) != 0) return;
-            _query = query;
-            if (PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out _counter) != 0)
+            if (luid == 0) return;
+            _query = new PdhQuery(@"\GPU Engine(*)\Utilization Percentage");
+            if (_query[0] == 0)
             {
                 Dispose();
                 return;
@@ -63,7 +62,7 @@ internal sealed class WindowsGpuEngines : IDisposable
 
     internal float? Read()
     {
-        if (_query == 0 || _totals == null || PdhCollectQueryData(_query) != 0) return null;
+        if (_query == null || _totals == null || !_query.Collect()) return null;
         const uint Double = 0x200, MoreData = 0x800007D2;
         const int RowSize = 24; // PDH_FMT_COUNTERVALUE_ITEM_W on Windows x64
         for (int attempt = 0; attempt < 2; attempt++)
@@ -74,7 +73,7 @@ internal sealed class WindowsGpuEngines : IDisposable
             try
             {
                 nint address = bytes == 0 ? 0 : pin.AddrOfPinnedObject();
-                uint status = PdhGetFormattedCounterArrayW(_counter, Double, ref bytes, out uint count, address);
+                uint status = PdhGetFormattedCounterArrayW(_query[0], Double, ref bytes, out uint count, address);
                 if (status == MoreData && bytes > _buffer.Length && bytes <= 8 * 1024 * 1024)
                 {
                     _buffer = new byte[(int)bytes + 16 * 1024];
@@ -151,8 +150,7 @@ internal sealed class WindowsGpuEngines : IDisposable
 
     public void Dispose()
     {
-        if (_query != 0) PdhCloseQuery(_query);
-        _query = 0;
+        _query?.Dispose();
         _buffer = [];
     }
 
@@ -167,13 +165,5 @@ internal sealed class WindowsGpuEngines : IDisposable
     private static extern uint CM_Get_DevNode_PropertyW(uint node, in PropertyKey key, out uint type, out PowerInfo value, ref uint size, uint flags);
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("pdh.dll", ExactSpelling = true)]
-    private static extern uint PdhOpenQueryW(nint source, nuint user, out nint query);
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("pdh.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
-    private static extern uint PdhAddEnglishCounterW(nint query, string path, nuint user, out nint counter);
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("pdh.dll", ExactSpelling = true)]
-    private static extern uint PdhCollectQueryData(nint query);
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("pdh.dll", ExactSpelling = true)]
     private static extern uint PdhGetFormattedCounterArrayW(nint counter, uint format, ref uint bytes, out uint count, nint buffer);
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32), DllImport("pdh.dll", ExactSpelling = true)]
-    private static extern uint PdhCloseQuery(nint query);
 }

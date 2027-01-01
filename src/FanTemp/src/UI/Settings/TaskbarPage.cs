@@ -240,9 +240,9 @@ namespace FanTemp.src.UI.SettingsPage
             var btnPick = new LiteSortBtn("🖌"); 
             btnPick.Location = new Point(UIUtils.S(70), UIUtils.S(1));
             btnPick.Click += (s, e) => {
+                using var bmp = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height);
                 using (Form f = new Form { FormBorderStyle = FormBorderStyle.None, WindowState = FormWindowState.Maximized, TopMost = true, Cursor = Cursors.Cross })
                 {
-                    Bitmap bmp = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height);
                     using (Graphics g = Graphics.FromImage(bmp)) g.CopyFromScreen(0, 0, 0, 0, bmp.Size);
                     f.BackgroundImage = bmp;
                     f.MouseClick += (ms, me) => {

@@ -79,6 +79,7 @@ namespace FanTemp.src.SystemServices
                 // 主板、控制器、存储与电池在首批读数就绪后，在同一棵硬件树上开启。
                 IsPsuEnabled = false
             };
+            _computer.HardwareAdded += DisableHardwareHistory;
 
             // ★★★ [新增] 1. 初始化计数器管理器 (必须在 ValueProvider 之前) ★★★
             _perfCounterManager = new PerformanceCounterManager();
@@ -101,7 +102,7 @@ namespace FanTemp.src.SystemServices
                 _lock
             ) { ReadTemperature = Fans.ReadTemperature };
             Instance = this;
-            _perfCounterManager.InitializeAsync();
+            _perfCounterManager.InitializeAsync(cfg);
             Initialization = InitializeAsync();
         }
         #endregion
@@ -249,7 +250,7 @@ namespace FanTemp.src.SystemServices
                 // device reference across a rescan or a resume/reopen.
                 int generation;
                 bool pollMemory, pollBoard;
-                IHardware[] devices;
+                IList<IHardware> devices;
                 lock (_lock)
                 {
                     if (_disposed) return (sample, readings);
@@ -274,7 +275,8 @@ namespace FanTemp.src.SystemServices
                     _diskManager.ProcessUpdate(_computer, _cfg, requirements.NeedDisk || pollDiskSpeed, pollDiskSpeed,
                         SystemClock.GetTickCount64());
 
-                    devices = _computer.Hardware.ToArray();
+                    // Computer.Hardware already returns a snapshot of the device list.
+                    devices = _computer.Hardware;
                 }
                 foreach (var hw in devices)
                 {
@@ -452,18 +454,6 @@ namespace FanTemp.src.SystemServices
                         _valueProvider.PreCacheAllSensors(_sensorMap);
                         Fans.Opened();
                     }
-
-                    // 首轮缓存就绪后再禁用硬件库的历史记录，避免延后首屏数据。
-                    _ = Task.Run(async () =>
-                    {
-                        await Task.Delay(3000);
-
-                        lock (_lock)
-                        {
-                            if (_disposed) return;
-                            DisableSensorHistory();
-                        }
-                    });
                 }
                 catch (Exception ex)
                 {
@@ -662,7 +652,6 @@ namespace FanTemp.src.SystemServices
                     WarmUpMotherboardSensors();
                     WarmUpBatterySensors();
 
-                    DisableSensorHistory();
                     _sensorMap.Rebuild(_computer, _cfg);
                     _valueProvider.PreCacheAllSensors(_sensorMap);
                     Fans.Opened();
@@ -675,15 +664,17 @@ namespace FanTemp.src.SystemServices
             }
         }
 
-        // =========================================================
-        // ★★★ 核心修复：禁用所有传感器的历史记录 ★★★
-        // 这将阻止 LibreHardwareMonitor 在内存中保留 24 小时的数据缓存
-        // =========================================================
-        private void DisableSensorHistory()
+        // FanTemp saves its own minute history. Sensors may appear on a later
+        // update or after hot-plug, so a one-time startup scan misses some.
+        internal static void DisableHardwareHistory(IHardware hardware)
         {
-            try { _computer.Accept(new DisableHistoryVisitor()); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[MemoryFix] Failed: {ex.Message}"); }
+            hardware.SensorAdded -= DisableSensorHistory;
+            hardware.SensorAdded += DisableSensorHistory;
+            foreach (var sensor in hardware.Sensors) DisableSensorHistory(sensor);
+            foreach (var child in hardware.SubHardware) DisableHardwareHistory(child);
         }
+
+        private static void DisableSensorHistory(ISensor sensor) => sensor.ValuesTimeWindow = TimeSpan.Zero;
 
         // 递归更新子硬件，确保 SuperIO 刷新
         private void UpdateWithSubHardware(IHardware hw)
@@ -742,27 +733,6 @@ namespace FanTemp.src.SystemServices
                 return HardwareScanner.ListAllGpuOptions(Instance!._computer);
         }
 
-
-        #endregion
-
-        #region Inner Visitors
-        /// <summary>
-        /// FanTemp 单独保存趋势数据，所有传感器均关闭硬件库的历史记录。
-        /// </summary>
-        private class DisableHistoryVisitor : IVisitor
-        {
-            public void VisitComputer(IComputer computer) => computer.Traverse(this);
-            public void VisitHardware(IHardware hardware)
-            {
-                foreach (var sub in hardware.SubHardware) sub.Accept(this);
-                foreach (var sensor in hardware.Sensors) VisitSensor(sensor);
-            }
-            public void VisitSensor(ISensor sensor)
-            {
-                sensor.ValuesTimeWindow = TimeSpan.Zero;
-            }
-            public void VisitParameter(IParameter parameter) { }
-        }
 
         #endregion
     }

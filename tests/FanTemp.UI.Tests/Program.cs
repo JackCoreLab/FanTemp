@@ -6,6 +6,7 @@ using FanTemp.src.Core;
 using FanTemp.src.Core.Actions;
 using FanTemp.src.Plugins;
 using FanTemp.src.SystemServices;
+using FanTemp.src.SystemServices.InfoService;
 using FanTemp.src.UI.Controls;
 using FanTemp.src.UI.Helpers;
 using FanTemp.src.UI.SettingsPage;
@@ -89,6 +90,7 @@ static partial class Program
         CheckTaskbarSizing();
         CheckEmbeddedThemes();
         CheckEmbeddedPlugins();
+        CheckInjectedValues();
         StartupChecks.Run(Check);
         FanSpeedChecks.Run(Check);
         CheckTrayIcon();
@@ -364,20 +366,47 @@ static partial class Program
         }
     }
 
+    static void CheckInjectedValues()
+    {
+        var info = InfoService.Instance;
+        var pool = (Dictionary<string, string>)typeof(UIUtils)
+            .GetField("_stringPool", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        int before = pool.Count;
+        const string key = "InjectedTest.Reading";
+        for (int i = 0; i < 1000; ++i) info.InjectValue(key, $"sample-{i}");
+        Check(info.GetValue(key) == "sample-999" && pool.Count == before,
+            "plugin updates retain only the latest value without pooling keys or readings");
+        info.RemoveDataByPrefix("InjectedTest.");
+        Check(info.GetValue(key) == "", "removed plugin readings are no longer available");
+    }
+
     static void CheckTrayIcon()
     {
-        foreach (int size in new[] { 16, 24, 32, 48, 64, 96, 128, 192 })
+        foreach (int size in new[] { 16, 20, 24, 28, 32, 40, 48, 64, 96, 128, 192 })
         {
             var frames = new HashSet<string>();
             for (int index = 0; index < 8; index++)
             {
-                using var icon = TrayFanAnimation.LoadFrame(index, new Size(size, size));
+                var requested = new Size(size, size);
+                using var icon = TrayFanAnimation.LoadFrame(index, requested);
                 using var pixels = icon.ToBitmap();
+                if (index != 0)
+                {
+                    using var resource = typeof(TrayFanAnimation).Assembly.GetManifestResourceStream($"Tray.tray-{index}.ico")!;
+                    using var original = new Icon(resource, requested);
+                    using var reference = original.ToBitmap();
+                    Check(icon.Size == original.Size && pixels.Size == reference.Size,
+                        $"tray frame {index} preserves ICO size selection at {size}px");
+                    for (int y = 0; y < pixels.Height; ++y)
+                    for (int x = 0; x < pixels.Width; ++x)
+                        if (pixels.GetPixel(x, y) != reference.GetPixel(x, y))
+                            throw new InvalidOperationException($"tray frame {index} changed ARGB at {size}px ({x}, {y})");
+                }
                 using var stream = new MemoryStream();
                 pixels.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
-                Check(icon.Size == new Size(size, size) && frames.Add(Convert.ToBase64String(stream.ToArray())),
+                Check((size is 20 or 28 or 40 || icon.Size == requested) && frames.Add(Convert.ToBase64String(stream.ToArray())),
                     $"distinct tray rotor frame {index} at {size}px");
-                var center = pixels.GetPixel(size / 2, size / 2);
+                var center = pixels.GetPixel(pixels.Width / 2, pixels.Height / 2);
                 Check(center.A == 255 && center.R == center.G && center.G == center.B && center.R < 32,
                     "black fan hub in all eight frames");
             }

@@ -31,7 +31,11 @@ internal sealed class TrayFanAnimation : IDisposable
         if (frame == 0) return new Icon(Properties.Resources.AppIcon, size);
         using var stream = typeof(TrayFanAnimation).Assembly.GetManifestResourceStream($"Tray.tray-{frame}.ico")
             ?? throw new InvalidDataException("Tray icon frame missing.");
-        return new Icon(stream, size);
+        // A stream-backed Icon keeps the entire multi-resolution ICO. Clone the
+        // selected HICON so the tray owns just this size after source disposal.
+        using var source = new Icon(stream, size);
+        using var selected = Icon.FromHandle(source.Handle);
+        return (Icon)selected.Clone();
     }
 
     internal void SetEnabled(bool enabled)

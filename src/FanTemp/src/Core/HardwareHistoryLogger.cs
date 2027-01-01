@@ -55,7 +55,8 @@ namespace FanTemp.src.Core
         private static readonly Dictionary<string, Accumulator> _currentBucket = new Dictionary<string, Accumulator>(StringComparer.OrdinalIgnoreCase);
         private static bool _saveRunning;
 
-        public static HardwareHistoryData Data { get; private set; } = new HardwareHistoryData();
+        // Completed points stay private and are never modified after insertion.
+        private static HardwareHistoryData Data { get; set; } = new HardwareHistoryData();
 
         public static IEnumerable<string> SupportedKeys => _supportedKeys;
 
@@ -129,15 +130,12 @@ namespace FanTemp.src.Core
         {
             lock (_dataLock)
             {
-                var result = Data.Points
-                    .Where(p => p.Time >= from)
-                    .Select(ClonePoint)
-                    .ToList();
+                var result = Data.Points.Where(p => p.Time >= from).Select(ClonePoint);
 
                 var pending = BuildCurrentPointUnsafe();
                 if (pending != null && pending.Time >= from)
                 {
-                    result.Add(pending);
+                    result = result.Append(pending);
                 }
 
                 return result.OrderBy(p => p.Time).ToList();
@@ -159,7 +157,10 @@ namespace FanTemp.src.Core
                     FlushCurrentBucketUnsafe();
                 }
                 TrimUnsafe(DateTime.Now);
-                snapshot = CloneDataUnsafe();
+                // Copy the list only. The live bucket is materialized separately.
+                snapshot = new HardwareHistoryData();
+                snapshot.Points.Capacity = Data.Points.Count + 1;
+                snapshot.Points.AddRange(Data.Points);
                 if (!flushPending)
                 {
                     var pending = BuildCurrentPointUnsafe();
@@ -171,8 +172,7 @@ namespace FanTemp.src.Core
             {
                 try
                 {
-                    string json = JsonSerializer.Serialize(snapshot);
-                    AtomicWrite(json);
+                    AtomicWrite(snapshot);
                 }
                 catch (Exception ex)
                 {
@@ -285,14 +285,6 @@ namespace FanTemp.src.Core
             Data.Points.RemoveAll(p => p.Time < cutoff);
         }
 
-        private static HardwareHistoryData CloneDataUnsafe()
-        {
-            return new HardwareHistoryData
-            {
-                Points = Data.Points.Select(ClonePoint).ToList()
-            };
-        }
-
         private static HardwareHistoryPoint ClonePoint(HardwareHistoryPoint p)
         {
             return new HardwareHistoryPoint
@@ -329,13 +321,14 @@ namespace FanTemp.src.Core
             });
         }
 
-        private static void AtomicWrite(string json)
+        private static void AtomicWrite(HardwareHistoryData snapshot)
         {
             string? dir = Path.GetDirectoryName(_filePath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(_tempPath, json);
+            using (var stream = File.Create(_tempPath))
+                JsonSerializer.Serialize(stream, snapshot);
 
             if (File.Exists(_filePath))
             {

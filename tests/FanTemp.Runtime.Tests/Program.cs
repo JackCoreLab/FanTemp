@@ -10,6 +10,17 @@ static void Check(bool ok, string description)
     Console.WriteLine($"PASS  {description}");
 }
 
+Check(FanRuntime.IsFanController("fanctrl.EXE") && FanRuntime.IsFanController("FanControl.exe") &&
+      FanRuntime.IsFanController("FANCONTROL"), "both controller names block control regardless of case");
+Check(!FanRuntime.IsFanController("FanTemp.exe") && !FanRuntime.IsFanController("FanControlHelper.exe") &&
+      !FanRuntime.IsFanController("FanCtrl.exe.bak"), "only complete controller names conflict");
+using (var self = System.Diagnostics.Process.GetCurrentProcess())
+{
+    var current = ProcessSnapshot.Read().Single(entry => entry.Pid == self.Id);
+    Check(current.Name.Equals(self.ProcessName + ".exe", StringComparison.OrdinalIgnoreCase),
+          "one complete process snapshot includes the test executable");
+}
+
 const string id = "LHM/Control/lpc/fake/0/control/1";
 const string id2 = "LHM/Control/lpc/fake/0/control/2";
 var controls = new FanOutputs();

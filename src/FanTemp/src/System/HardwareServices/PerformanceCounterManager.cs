@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using FanTemp.src.Core;
 using LibreHardwareMonitor.Hardware.Cpu;
 
 namespace FanTemp.src.SystemServices
@@ -15,17 +16,9 @@ namespace FanTemp.src.SystemServices
         // --- 核心计数器实例 ---
         private volatile WindowsCpuCounters? _cpu;
         private Task _initialization = Task.CompletedTask;
-        private PerformanceCounter? _cpuLoadCounter;      // CPU 总使用率 (含内核时间)
-        private PerformanceCounter? _cpuFreqCounter;      // Actual Frequency, MHz
-        private PerformanceCounter? _diskReadCounter;     // 磁盘总读取速度
-        private PerformanceCounter? _diskWriteCounter;    // 磁盘总写入速度
-        private PerformanceCounter? _diskActiveCounter;   // 磁盘活动时间 (%)
+        private PdhQuery? _cpuLoad, _cpuFrequency, _disk, _smb;
         private (long? Read, long? Write, long At) _previousDisk;
-
-        private PerformanceCounter? _smbClientReadCounter;
-        private PerformanceCounter? _smbClientWriteCounter;
-        private PerformanceCounter? _smbServerReadCounter;
-        private PerformanceCounter? _smbServerWriteCounter;
+        private bool _diskCollected;
 
         /// <summary>
         /// 标记计数器是否已完成初始化和预热。
@@ -57,82 +50,50 @@ namespace FanTemp.src.SystemServices
             _cpuReady = true;
         }
 
-        /// <summary>
-        /// 异步初始化所有计数器。
-        /// <para>建议在程序启动时调用，运行在后台线程，避免阻塞 UI。</para>
-        /// </summary>
-        public void InitializeAsync()
+        // Warm only requested groups. The sampling worker also opens groups
+        // when settings change after startup.
+        internal void InitializeAsync(Settings cfg)
         {
+            bool Need(string key) => cfg.WebServerEnabled || cfg.IsAnyEnabled(key);
+            bool load = cfg.PreferSystemCounters && Need("CPU.Load");
+            bool frequency = cfg.PreferSystemCounters && Need("CPU.Clock");
+            bool disk = string.IsNullOrEmpty(cfg.PreferredDisk) &&
+                        (Need("DISK.Read") || Need("DISK.Write") || Need("DISK.Activity"));
+            bool preferCounters = cfg.PreferSystemCounters;
+            bool network = Need("NET") || Need("DATA");
             _initialization = Task.Run(() =>
             {
-                try
-                {
-                    _cpuLoadCounter = CreateCounter("Processor Information", "% Processor Time", "_Total") ??
-                                      CreateCounter("Processor", "% Processor Time", "_Total");
-                    // A hybrid CPU has no single base clock for converting _Total performance percentages.
-                    _cpuFreqCounter = CreateCounter("Processor Information", "Actual Frequency", "_Total");
-
-                    // 磁盘：读取物理磁盘总和 (_Total)
-                    _diskReadCounter = CreateCounter("PhysicalDisk", "Disk Read Bytes/sec", "_Total");
-                    _diskWriteCounter = CreateCounter("PhysicalDisk", "Disk Write Bytes/sec", "_Total");
-                    _diskActiveCounter = CreateCounter("PhysicalDisk", "% Disk Time", "_Total"); // 任务管理器里的磁盘%
-
-                    // SMB (内网流量)：使用 SMB Client/Server Shares 类别
-                    // Client: Read/Write Bytes/sec
-                    _smbClientReadCounter = CreateCounter("SMB Client Shares", "Read Bytes/sec", "_Total");
-                    _smbClientWriteCounter = CreateCounter("SMB Client Shares", "Write Bytes/sec", "_Total");
-
-                    // Server: Received/Sent Bytes/sec
-                    _smbServerReadCounter = CreateCounter("SMB Server Shares", "Received Bytes/sec", "_Total");
-                    _smbServerWriteCounter = CreateCounter("SMB Server Shares", "Sent Bytes/sec", "_Total");
-
-                    // 3. ★关键步骤★：预热 (Pre-warming)
-                    // PerformanceCounter 的机制是计算两次采样的时间差。
-                    // 第一次调用 NextValue() 永远返回 0。
-                    // 必须在这里先读一次，这样用户在 UI 上第一次看到数据时就是有值的。
-                    // [Fix] 使用 SafeRead 代替直接调用 NextValue，防止某个计数器崩溃导致整个初始化失败 (#268)
-                    
-                    SafeRead(_cpuLoadCounter);
-                    SafeRead(_cpuFreqCounter);
-                    SampleDisk(true);
-                    SafeRead(_diskActiveCounter);
-                    
-                    SafeRead(_smbClientReadCounter);
-                    SafeRead(_smbClientWriteCounter);
-                    SafeRead(_smbServerReadCounter);
-                    SafeRead(_smbServerWriteCounter);
-
-                    _initialized = true;
-                }
-                catch
-                {
-                    // 初始化失败通常是因为系统组件损坏 (如精简版 Windows)
-                    // 这里只记录日志，IsInitialized 保持为 false，上层逻辑会自动回退到 LHM
-                }
+                if (load) ReadProcessorTime();
+                if (frequency) ReadFrequency();
+                if (disk) SampleDisk(preferCounters);
+                if (network) Smb.Collect();
+                _initialized = true;
             });
         }
 
-        /// <summary>
-        /// 安全创建计数器的辅助方法
-        /// </summary>
-        private PerformanceCounter? CreateCounter(string category, string counter, string instance = "")
+        private float? ReadProcessorTime()
         {
-            try
+            if (_cpuLoad == null)
             {
-                if (!PerformanceCounterCategory.CounterExists(counter, category)) return null;
-                return string.IsNullOrEmpty(instance) 
-                    ? new PerformanceCounter(category, counter) 
-                    : new PerformanceCounter(category, counter, instance);
+                _cpuLoad = new PdhQuery(@"\Processor Information(_Total)\% Processor Time");
+                if (_cpuLoad[0] == 0)
+                {
+                    _cpuLoad.Dispose();
+                    _cpuLoad = new PdhQuery(@"\Processor(_Total)\% Processor Time");
+                }
             }
-            catch
-            {
-                return null;
-            }
+            return _cpuLoad.Collect() && _cpuLoad.Value(0) is float load and <= 100 ? load : null;
+        }
+
+        private float? ReadFrequency()
+        {
+            _cpuFrequency ??= new PdhQuery(@"\Processor Information(_Total)\Actual Frequency");
+            return _cpuFrequency.Collect() ? ComponentProcessor.ValidClock(_cpuFrequency.Value(0)) : null;
         }
 
         public float? GetCpuLoad()
         {
-            float? timed = IsInitialized && SafeRead(_cpuLoadCounter) is float load and >= 0 and <= 100 ? load : null;
+            float? timed = IsInitialized ? ReadProcessorTime() : null;
             return _cpu?.ReadLoad(timed) ?? timed;
         }
 
@@ -146,7 +107,7 @@ namespace FanTemp.src.SystemServices
         public float? GetCpuFreq(string? source)
         {
             return _cpu?.ReadClock(source) ?? (IsInitialized && string.IsNullOrEmpty(source)
-                ? ComponentProcessor.ValidClock(SafeRead(_cpuFreqCounter)) : null);
+                ? ReadFrequency() : null);
         }
 
         internal static (float? Percent, float TotalGB) PhysicalMemory(ulong total, ulong available)
@@ -169,8 +130,14 @@ namespace FanTemp.src.SystemServices
             // Both paths read cumulative bytes for the same PhysicalDisk(_Total) instance.
             // A category snapshot does not open the drives or query SMART.
             long? read = null, write = null;
-            if (preferSystemCounters && _diskReadCounter != null && _diskWriteCounter != null)
-                (read, write) = (RawBytes(_diskReadCounter), RawBytes(_diskWriteCounter));
+            _diskCollected = false;
+            if (preferSystemCounters)
+            {
+                _disk ??= new PdhQuery(@"\PhysicalDisk(_Total)\Disk Read Bytes/sec",
+                    @"\PhysicalDisk(_Total)\Disk Write Bytes/sec", @"\PhysicalDisk(_Total)\% Disk Time");
+                _diskCollected = _disk.Collect();
+                if (_diskCollected) (read, write) = (_disk.RawBytes(0), _disk.RawBytes(1));
+            }
             if (!read.HasValue || !write.HasValue)
             {
                 var totals = DiskManager.ReadCounters("_Total");
@@ -178,13 +145,6 @@ namespace FanTemp.src.SystemServices
                 write ??= totals.Write;
             }
             return DiskRates(read, write, SystemClock.GetTickCount64());
-        }
-
-        private static long? RawBytes(PerformanceCounter counter)
-        {
-            try { return counter.NextSample().RawValue; }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
-                or UnauthorizedAccessException or ArgumentException) { return null; }
         }
 
         internal (float? Read, float? Write) DiskRates(long? read, long? write, long now)
@@ -195,58 +155,26 @@ namespace FanTemp.src.SystemServices
             return (DiskManager.Rate(last.Read, read, elapsed), DiskManager.Rate(last.Write, write, elapsed));
         }
 
-        public float? GetDiskActive() => SafeRead(_diskActiveCounter);
+        public float? GetDiskActive() => _diskCollected ? _disk?.Value(2) : null;
 
-        /// <summary>
-        /// 用全机 SMB 计数器估算本周期的字节增量。
-        /// </summary>
-        /// <param name="seconds">距离上次采样的秒数</param>
+        private PdhQuery Smb => _smb ??= new PdhQuery(
+            @"\SMB Client Shares(_Total)\Write Bytes/sec", @"\SMB Server Shares(_Total)\Sent Bytes/sec",
+            @"\SMB Client Shares(_Total)\Read Bytes/sec", @"\SMB Server Shares(_Total)\Received Bytes/sec");
+
+        // Establish a baseline even when exclusion is switched on later.
+        // Only active network monitoring needs an SMB query.
+        internal void PrimeSmb()
+        {
+            if (IsInitialized && _smb == null) Smb.Collect();
+        }
+
         public (long UpBytes, long DownBytes) GetEstimatedSmbBytes(double seconds)
         {
-            var rate = GetSmbTrafficRate();
-
-            return ((long)(rate.UpRate * seconds), (long)(rate.DownRate * seconds));
-        }
-
-        /// <summary>
-        /// 获取当前内网 SMB 流量速率 (Client + Server)
-        /// <para>单位：Bytes/sec</para>
-        /// </summary>
-        private (float UpRate, float DownRate) GetSmbTrafficRate()
-        {
-            float up = 0;
-            float down = 0;
-
-            // 1. Client (Redirector)
-            // Upload = Transmitted
-            if (_smbClientWriteCounter != null) up += (SafeRead(_smbClientWriteCounter) ?? 0);
-            // Download = Received
-            if (_smbClientReadCounter != null) down += (SafeRead(_smbClientReadCounter) ?? 0);
-
-            // 2. Server
-            // Upload = Transmitted (别人下载我的文件)
-            if (_smbServerWriteCounter != null) up += (SafeRead(_smbServerWriteCounter) ?? 0);
-            // Download = Received (别人传文件给我)
-            if (_smbServerReadCounter != null) down += (SafeRead(_smbServerReadCounter) ?? 0);
-
-            return (up, down);
-        }
-
-        /// <summary>
-        /// 包裹 try-catch 的读取，防止运行时因为系统组件重置导致的崩溃
-        /// </summary>
-        private float? SafeRead(PerformanceCounter? pc)
-        {
-            if (pc == null) return null;
-            try
-            {
-                var val = pc.NextValue();
-                return Numeric.IsFinite(val) && val >= 0 ? val : null;
-            }
-            catch
-            {
-                return null; 
-            }
+            if (!IsInitialized || !Smb.Collect()) return default;
+            // Upload = client writes + server sends. Download = client reads + server receives.
+            float up = (Smb.Value(0) ?? 0) + (Smb.Value(1) ?? 0);
+            float down = (Smb.Value(2) ?? 0) + (Smb.Value(3) ?? 0);
+            return ((long)(up * seconds), (long)(down * seconds));
         }
 
         public void Dispose()
@@ -259,17 +187,10 @@ namespace FanTemp.src.SystemServices
         {
             // 释放所有计数器资源
             _cpu?.Dispose();
-            _cpuLoadCounter?.Dispose();
-            _cpuFreqCounter?.Dispose();
-            _diskReadCounter?.Dispose();
-            _diskWriteCounter?.Dispose();
-            _diskActiveCounter?.Dispose();
-            
-            // 释放 SMB 计数器
-            _smbClientReadCounter?.Dispose();
-            _smbClientWriteCounter?.Dispose();
-            _smbServerReadCounter?.Dispose();
-            _smbServerWriteCounter?.Dispose();
+            _cpuLoad?.Dispose();
+            _cpuFrequency?.Dispose();
+            _disk?.Dispose();
+            _smb?.Dispose();
         }
 
         // --- Win32 API 内存结构体定义 ---

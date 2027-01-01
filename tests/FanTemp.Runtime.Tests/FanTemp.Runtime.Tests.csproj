@@ -15,6 +15,7 @@
     <PackageReference Include="System.Reflection.DispatchProxy" Version="4.8.1" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntimeOutputs.cs" Link="FanRuntimeOutputs.cs" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntime.cs" Link="FanRuntime.cs" />
+    <Compile Include="../../src/FanTemp/src/System/HardwareServices/ProcessSnapshot.cs" Link="ProcessSnapshot.cs" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/SensorTemperature.cs" Link="SensorTemperature.cs" />
     <Compile Include="../../src/FanTemp/src/Core/RuntimePrimitives.cs" Link="RuntimePrimitives.cs" />
   </ItemGroup>

@@ -67,7 +67,11 @@ namespace FanTemp.src.SystemServices
             var sample = _rates.Read(selected);
             _upload = sample?.Upload;
             _download = sample?.Download;
-            if (sample is not { } value) return;
+            if (sample is not { } value)
+            {
+                _perfManager.PrimeSmb();
+                return;
+            }
 
             long up = value.Sent, down = value.Received;
             // SMB is a system-wide estimate. Apply it once to the combined totals only.

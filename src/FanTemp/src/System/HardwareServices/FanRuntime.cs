@@ -283,13 +283,15 @@ public sealed class FanRuntime : IDisposable
         }
         if (now < _nextConflictCheck) return true;
         _nextConflictCheck = now + 1500;
-        foreach (string name in new[] { "FanCtrl", "FanControl" })
-        {
-            var matches = Process.GetProcessesByName(name);
-            foreach (var process in matches) process.Dispose();
-            if (matches.Length != 0) return false;
-        }
-        return true;
+        return !ProcessSnapshot.Read().Any(static entry => IsFanController(entry.Name));
+    }
+
+    internal static bool IsFanController(string fileName)
+    {
+        var name = fileName.AsSpan();
+        if (name.EndsWith(".exe".AsSpan(), StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return name.Equals("FanCtrl".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("FanControl".AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 
     private void Tick(object? state)
