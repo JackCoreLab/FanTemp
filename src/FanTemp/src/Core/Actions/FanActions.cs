@@ -84,11 +84,35 @@ internal static class FanActions
         catch (Exception ex) when (ex is FormatException or CryptographicException) { return false; }
     }
 
+    // Re-arm only after a continuous minute without a timeout. Switching
+    // between affected channels must not generate another balloon.
+    internal sealed class WaitNotice
+    {
+        private long? _since;
+        private long _lastWait;
+        private bool _shown;
+
+        internal bool Due(bool waiting, long now, int intervalMs)
+        {
+            if (!waiting)
+            {
+                _since = null;
+                if (now - _lastWait >= 60_000) _shown = false;
+                return false;
+            }
+            _lastWait = now;
+            _since ??= now;
+            if (_shown || now - _since.Value < FanRuntime.SampleTimeout(intervalMs)) return false;
+            _shown = true;
+            return true;
+        }
+    }
+
     public static void Start(MainForm form, Settings cfg)
     {
         if (cfg.Fans.Enabled) _restoreUntil = Environment.TickCount64 + 20000;
         FanFault? observedWait = null;
-        long notifyAt = 0;
+        var notice = new WaitNotice();
         _observer = new System.Windows.Forms.Timer { Interval = 1000 };
         _observer.Tick += (_, _) =>
         {
@@ -102,19 +126,16 @@ internal static class FanActions
                 return;
             }
             // Waiting is part of the approved session. Never clear the switch or binding here.
+            bool notify = notice.Due(snapshot.Waiting != null, Environment.TickCount64, cfg.Fans.IntervalMs);
             if (snapshot.Waiting is { } waiting)
             {
                 if (!ReferenceEquals(observedWait, waiting))
                 {
                     observedWait = waiting;
-                    notifyAt = Environment.TickCount64 + FanRuntime.SampleTimeout(cfg.Fans.IntervalMs);
                     LogFault(waiting);
                 }
-                if (Environment.TickCount64 >= notifyAt)
-                {
-                    notifyAt = long.MaxValue;
+                if (notify)
                     form.ShowNotification(T("Title"), T("WaitingNotice") + " " + FanLabels.Waiting(snapshot), ToolTipIcon.Warning);
-                }
                 return;
             }
             observedWait = null;

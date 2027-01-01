@@ -35,7 +35,8 @@ internal static class FanLabels
     internal static string Channel(FanDevice device) => $"{DeviceGroup(device)} · {Port(device.Name)}";
 
     internal static string Error(FanSnapshot snapshot) => Describe(snapshot.Error, snapshot.Fault);
-    internal static string Waiting(FanSnapshot snapshot) => Describe(snapshot.Waiting?.Code, snapshot.Waiting);
+    internal static string Waiting(FanSnapshot snapshot) => Waiting(snapshot.Waiting);
+    internal static string Waiting(FanFault? waiting) => Describe(waiting?.Code, waiting);
 
     private static string Describe(string? code, FanFault? fault)
     {

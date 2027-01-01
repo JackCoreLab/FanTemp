@@ -21,7 +21,7 @@ public sealed class FanEngine
     {
         if (channel.Mode != FanMode.Curve)
         {
-            ClearHistory(channel);
+            Reset(channel);
             return channel.Mode switch
             {
                 FanMode.Hardware => Hardware,
@@ -41,7 +41,7 @@ public sealed class FanEngine
                 !temperatures.TryGetValue(rule.SensorId, out double raw) ||
                 !double.IsFinite(raw) || raw < 0)
             {
-                ClearHistory(channel);
+                Reset(channel);
                 return new(null, rule?.SensorId, 0, true);
             }
 
@@ -59,7 +59,7 @@ public sealed class FanEngine
         return winner is null ? Hardware : new(highest, winner.SensorId, delayMs, false);
     }
 
-    private void ClearHistory(FanChannel channel)
+    public void Reset(FanChannel channel)
     {
         if (_holds.Count == 0 || channel.Rules is null) return;
         foreach (var rule in channel.Rules)

@@ -569,9 +569,10 @@ static partial class Program
         Render("board-compact");
         var rescan = Walk(page).OfType<Button>().Single(c => c.Text == t("Rescan"));
         Check(TextRenderer.MeasureText(rescan.Text, rescan.Font).Width < rescan.Width, "rescan caption fits one line");
-        Check(Has("910 RPM") && Walk(page).Count(c => c.Text == "0 RPM") == 6 && !Has(t("NoReading")), "missing and zero show 0 RPM");
-        Check(Walk(page).Count(c => c.Text == "0 RPM" && c.AccessibleName?.Contains(t("NoReading")) == true) == 5,
+        Check(Has("910 RPM") && Walk(page).Count(c => c.Text == "0 RPM") == 1, "only a reported zero shows 0 RPM");
+        Check(Walk(page).Count(c => c.Text == "-- RPM" && c.AccessibleName?.Contains(t("NoReading")) == true) == 5,
               "missing readings stay distinct from reported zero");
+        string Command(string readback) => $"{t("Live")} 35%\n{t("Readback")} {readback}";
         void CheckRow(string port, string value, string? percent)
         {
             var row = Walk(page).Single(c => c.Text == port).Parent!;
@@ -583,8 +584,8 @@ static partial class Program
         }
         CheckRow("Fan #1", "0 RPM", null);
         CheckRow("Fan #2", "910 RPM", "37%");
-        CheckRow("Fan #3", "0 RPM", null);
-        Check(Has("1499 RPM") && Has($"35%\n{t("Live")}"), "GPU feedback separate from command");
+        CheckRow("Fan #3", "-- RPM", null);
+        Check(Has("1499 RPM") && Has(Command("--")), "RPM does not confirm the commanded duty");
         Check(Enumerable.Range(1, 7).All(i => Has($"Fan #{i}")) && Has("GPU Fan"), "short physical channel names");
         Check(Walk(page).Count(c => c.Text == "ASUS B760M-D3H D4") == 1 && !Walk(page).Any(c => c.Text.Contains("Nuvoton")), "board model only");
         Check(Has("NVIDIA GeForce RTX 3050") && !Has(t("GpuFan")), "GPU model and short port without redundant role");
@@ -610,10 +611,11 @@ static partial class Program
         speeds[1] = speeds[1] with { Rpm = 1321, ControlPercent = 52 };
         speeds[0] = speeds[0] with { ControlPercent = null };
         speeds[2] = speeds[2] with { ControlPercent = 30 };
+        devices[7] = devices[7] with { FeedbackPercent = 30 };
         WaitFor(() => rpm.Text == "1321 RPM");
         Check(!rpm.IsDisposed && rpm.Text == "1321 RPM" && duty.Text == "52%", "timer refresh without clicking");
         Check(!Has("0%") && Has("0 RPM"), "lost percentage clears without losing tachometer");
-        Check(Has("30%") && !Has($"35%\n{t("Live")}"), "reported duty takes priority over command");
+        Check(Has(Command("30%")), "show the commanded and reported duty together");
         speeds[1] = speeds[1] with { Rpm = 910, ControlPercent = 37 };
         var summary = Walk(page).Single(c => c.Text.Contains(t("SingleTachHint")));
         Check(summary.Text.Contains("Fan #2") && !summary.Text.Contains("1499") && !summary.Text.Contains("Fan #1"), "single spinning board tachometer");
@@ -634,7 +636,7 @@ static partial class Program
             WaitFor(() => rpm.Text == "0 RPM");
             Check(!duty.Visible && duty.Text == "" && duty.AccessibleName == "", "timer clears stale duty at zero RPM");
             CheckRow("Fan #2", "0 RPM", null);
-            CheckRow("GPU Fan", "0 RPM", null);
+            CheckRow("GPU Fan", "-- RPM", Command("30%"));
             speeds[1] = speeds[1] with { Rpm = 910, ControlPercent = 37 };
             speeds[2] = gpu;
             WaitFor(() => rpm.Text == "910 RPM");
@@ -741,8 +743,8 @@ static partial class Program
         Resize(638, 570);
         page.OnShow();
         CheckRow("Fan #4", "1248 RPM", null);
-        CheckRow("Fan #5", "0 RPM", null);
-        CheckRow("GPU Fan", "802 RPM", "35%");
+        CheckRow("Fan #5", "-- RPM", null);
+        CheckRow("GPU Fan", "802 RPM", Command("30%"));
         CheckRpmColumn();
         Check(!Walk(page).Any(c => c.Text.Contains("Nuvoton") || c.Text.Contains("用途待确认")), "no repeating chip or pending label");
         Render("board-ports");

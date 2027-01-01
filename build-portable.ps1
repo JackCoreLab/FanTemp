@@ -108,7 +108,7 @@ $sourceZip = Join-Path $release "$name-Source.zip"
 # 源码包只收录构建与测试输入，避免夹带参考仓库、个人配置、SDK 或编译结果。
 $sourceEntries = @(
     'FanTemp.slnx', 'src/Directory.Build.props', 'build-portable.ps1', '.gitignore',
-    'README.md', 'README.en.md', 'DEVELOPMENT.md', 'PORTABLE.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
+    'README.md', 'README.zh-CN.md', 'DEVELOPMENT.md', 'PORTABLE.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
     'docs/images/panel-zh.png', 'docs/images/fans-zh.png', 'docs/images/curve-zh.png',
     'docs/images/panel-en.png', 'docs/images/fans-en.png', 'docs/images/curve-en.png'
 )

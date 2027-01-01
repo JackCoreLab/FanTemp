@@ -44,8 +44,8 @@ internal sealed partial class FanPage : SettingsPageBase
     private FanSettings Plan => Config.Fans;
     private FanProfile Profile => Plan.Profiles[Plan.Mode];
     private static FanRuntime? Runtime => HardwareMonitor.Instance?.Fans;
-    private string? RuntimeIssue => _snapshot.Error != null ? FanLabels.Error(_snapshot) :
-        _snapshot.Waiting != null ? FanLabels.Waiting(_snapshot) : null;
+    private string? RuntimeIssue(FanFault? waiting) => _snapshot.Error != null ? FanLabels.Error(_snapshot) :
+        waiting != null ? FanLabels.Waiting(waiting) : null;
     private static int S(int n) => UIUtils.S(n);
     private static string T(string key) => LanguageManager.T("Fan." + key);
     private static Color Warning => Color.FromArgb(138, 82, 0);
@@ -321,6 +321,9 @@ internal sealed partial class FanPage : SettingsPageBase
         };
     }
 
+    private static string OutputReadings(FanDevice device, string separator) =>
+        $"{T("Live")} {device.Percent}%{separator}{T("Readback")} {(device.FeedbackPercent is int value ? $"{value}%" : "--")}";
+
     private void SpeedLabel(Panel row, string id, int x, int width, Label? duty = null)
     {
         var speed = Caption(row, "", x, width);
@@ -331,13 +334,15 @@ internal sealed partial class FanPage : SettingsPageBase
             var matches = _speeds.Where(s => s.ControlId == id && s.Name == device?.Name).Take(2).ToArray();
             var reading = matches.Length == 1 ? matches[0] : null;
             int? rpm = reading?.Rpm;
-            speed.Text = device == null ? T("Missing") : $"{rpm ?? 0} RPM";
+            speed.Text = device == null ? T("Missing") : rpm == null ? "-- RPM" : $"{rpm} RPM";
             speed.ForeColor = device == null ? Warning : rpm > 0 ? Accent : UIColors.TextSub;
             string label = device == null ? Port(id) : FanLabels.Channel(device);
             speed.AccessibleName = $"{label} · {T("Tachometer")} · {(rpm == null ? T("NoReading") : speed.Text)}";
             if (duty == null) return;
-            string text = rpm is not > 0 ? "" : reading?.ControlPercent is int actual ? $"{actual}%" :
-                device?.Percent is int sent ? $"{sent}%\n{T("Live")}" : "";
+            // A command, a duty reading and a tachometer sample are independent.
+            string text = device?.Waiting != null ? "" :
+                device?.Percent != null ? OutputReadings(device, "\n") :
+                rpm is > 0 && reading?.ControlPercent is int actual ? $"{actual}%" : "";
             duty.Text = text;
             duty.Visible = text.Length != 0;
             duty.AccessibleName = text.Length == 0 ? "" : $"{label} · {text}";
@@ -418,7 +423,7 @@ internal sealed partial class FanPage : SettingsPageBase
         state.TextAlign = ContentAlignment.MiddleRight;
         _live.Add(() =>
         {
-            (state.Text, state.ForeColor) = _snapshot.Waiting != null ? ("●  " + T("WaitingTemp"), Warning) :
+            (state.Text, state.ForeColor) = _snapshot.Waiting != null ? ("●  " + T(_snapshot.PartialWaiting ? "PartialWaiting" : "WaitingTemp"), Warning) :
                 Runtime?.IsRunning == true ? ("●  " + T("Active"), Accent) : (T("Stopped"), UIColors.TextSub);
         });
         var rescan = Button(title, T("Rescan"), 424, 152, Rescan, height: 28);
@@ -450,7 +455,7 @@ internal sealed partial class FanPage : SettingsPageBase
         refresh.TextAlign = ContentAlignment.MiddleRight;
         _live.Add(() =>
         {
-            string? issue = RuntimeIssue;
+            string? issue = RuntimeIssue(_snapshot.Waiting);
             status.Text = issue ?? T("Draft");
             status.ForeColor = issue == null ? UIColors.TextSub : Warning;
         });
@@ -499,17 +504,19 @@ internal sealed partial class FanPage : SettingsPageBase
                 FanMode.Curve => T("Curve"),
                 _ => T("Hardware")
             };
-            if (role == null)
-                Caption(row, description, 128, 164);
-            else
-            {
+            if (role != null)
                 Caption(row, role, 128, 164, false, 0, 18).ForeColor = UIColors.TextMain;
-                Caption(row, description, 128, 164, false, 18, 18);
-            }
-            var duty = Caption(row, "", 410, 88, height: 30);
+            var mode = role == null ? Caption(row, description, 128, 164) : Caption(row, description, 128, 164, false, 18, 18);
+            _live.Add(() =>
+            {
+                bool waiting = _snapshot.Devices.FirstOrDefault(d => d.Id == id)?.Waiting != null;
+                mode.Text = waiting ? T("WaitingTemp") : description;
+                mode.ForeColor = waiting ? Warning : UIColors.TextSub;
+            });
+            var duty = Caption(row, "", 394, 104, height: 30);
             duty.TextAlign = ContentAlignment.MiddleCenter;
             duty.ForeColor = Accent;
-            SpeedLabel(row, id, 296, 110, duty);
+            SpeedLabel(row, id, 296, 94, duty);
             Button(row, T("Edit") + "  ›", 498, 78, () => OpenEditor(channel), height: 26).AccessibleName =
                 string.Join(" · ", new[] { T("Edit"), role, FanLabels.Channel(device) }.Where(text => !string.IsNullOrEmpty(text)));
         }

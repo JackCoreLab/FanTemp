@@ -8,7 +8,7 @@ namespace FanTemp.src.SystemServices;
 // with hardware enumeration and Close(). No per-channel callbacks outlive it.
 internal sealed class FanOutputs
 {
-    internal sealed record Applied(int Percent, string? SourceId);
+    internal sealed record Applied(int Percent, string? SourceId, long SentAt);
     private sealed record Pending(int Percent, long Deadline);
     private sealed class State(IControl control)
     {
@@ -58,7 +58,8 @@ internal sealed class FanOutputs
         }
         var (min, max) = Limits(control);
         int percent = Math.Clamp(decision.Percent.Value, min, max);
-        if (state.Current?.Percent != percent)
+        long sentAt = state.Current?.SentAt ?? now;
+        if (state.Current?.Percent != percent || control.ControlMode != ControlMode.Software)
         {
             if (decision.DelayMs > 0)
             {
@@ -71,9 +72,13 @@ internal sealed class FanOutputs
             // In that case the caller must still attempt to restore the channel.
             state.Owned = true;
             control.SetSoftware(percent);
+            // The LHM mode is local state, not proof the device honored the request.
+            if (control.ControlMode != ControlMode.Software)
+                throw new InvalidOperationException("The controller did not enter software mode.");
+            sentAt = now;
         }
         state.Waiting = null;
-        return state.Current = new Applied(percent, decision.SensorId);
+        return state.Current = new Applied(percent, decision.SensorId, sentAt);
     }
 
     public void Release(string id)
@@ -81,7 +86,12 @@ internal sealed class FanOutputs
         if (!_channels.TryGetValue(id, out var state)) return;
         if (state.Owned)
         {
-            try { state.Control.SetDefault(); }
+            try
+            {
+                state.Control.SetDefault();
+                if (state.Control.ControlMode != ControlMode.Default)
+                    throw new InvalidOperationException("The controller did not return to default mode.");
+            }
             catch
             {
                 // LHM may already cache Default even if its driver callback

@@ -21,6 +21,7 @@ namespace FanTemp.src.SystemServices
         private readonly Settings _cfg;
         private readonly Computer _computer;
         private readonly object _lock = new object();
+        private int _hardwareGeneration;
         private readonly object _startupLock = new();
 
         // 拆分出的子服务
@@ -246,30 +247,45 @@ namespace FanTemp.src.SystemServices
                 // 2. 计算更新需求
                 var requirements = CheckUpdateRequirements();
 
+                // Let the fan timer run between unrelated probes. Never keep an old
+                // device reference across a rescan or a resume/reopen.
+                int generation;
+                bool pollMemory, pollBoard;
+                IHardware[] devices;
                 lock (_lock)
                 {
                     if (_disposed) return (sample, readings);
+                    generation = _hardwareGeneration;
+                    _networkManager.ProcessUpdate(_computer, _cfg, requirements.NeedNet);
+                }
+                lock (_lock)
+                {
+                    if (_disposed || generation != _hardwareGeneration) return (sample, readings);
                     _valueProvider.OnUpdateTickStarted();
                     if (_sensorMap.EnsureFresh(_computer, _cfg))
                         _valueProvider.PreCacheAllSensors(_sensorMap);
 
                     // Fast UI refresh rates must not hammer the motherboard controller.
                     long now = Environment.TickCount64;
-                    bool pollBoard = (readFans || includeSources || requirements.NeedBoardFans || requirements.NeedMobo)
+                    pollBoard = (readFans || includeSources || requirements.NeedBoardFans || requirements.NeedMobo)
                         && BoardReadDue(now - _lastBoardRead);
                     if (pollBoard) _lastBoardRead = now;
-                    _networkManager.ProcessUpdate(_computer, _cfg, requirements.NeedNet);
                     // The hardware tree displays raw sensors, including virtual memory.
-                    bool pollMemory = (requirements.NeedMem && !_valueProvider.SampleSystemMemory()) || showHardware;
+                    pollMemory = (requirements.NeedMem && !_valueProvider.SampleSystemMemory()) || showHardware;
                     bool pollDiskSpeed = requirements.NeedDiskSpeed && !_valueProvider.SampleSystemDisk();
                     _diskManager.ProcessUpdate(_computer, _cfg, requirements.NeedDisk || pollDiskSpeed, pollDiskSpeed,
                         Environment.TickCount64);
 
-                    foreach (var hw in _computer.Hardware)
+                    devices = _computer.Hardware.ToArray();
+                }
+                foreach (var hw in devices)
+                {
+                    lock (_lock)
                     {
+                        if (_disposed || generation != _hardwareGeneration) return (new FanReadings(), readings);
                         if (hw.HardwareType == HardwareType.Cpu && (requirements.NeedCpu || showHardware || includeSources))
                         {
-                            Fans.UpdateHardware(hw);
+                            Fans.UpdateHardware(hw, _cfg.RefreshMs);
                             _valueProvider.RefreshCpuTemperature(hw);
                             continue;
                         }
@@ -286,7 +302,7 @@ namespace FanTemp.src.SystemServices
                                 if (selected) _sensorMap.GpuReadings.RefreshEngines(hw, monitorLoad, sleeping: true);
                                 continue;
                             }
-                            try { Fans.UpdateHardware(hw); }
+                            try { Fans.UpdateHardware(hw, _cfg.RefreshMs); }
                             catch (Exception ex)
                             {
                                 System.Diagnostics.Debug.WriteLine($"[GPU Error] Update failed: {ex.Message}");
@@ -321,9 +337,13 @@ namespace FanTemp.src.SystemServices
                             continue;
                         }
                     }
+                }
+                lock (_lock)
+                {
+                    if (_disposed || generation != _hardwareGeneration) return (new FanReadings(), readings);
                     _valueProvider.CaptureMetrics(readings, requirements.ForceAll);
                     _valueProvider.CaptureFans(sample, includeSources);
-                    sample.Limits = _valueProvider.ReadLimits(now, requirements.NeedCpu || includeSources,
+                    sample.Limits = _valueProvider.ReadLimits(Environment.TickCount64, requirements.NeedCpu || includeSources,
                         requirements.NeedGpu || includeSources);
                     if (Starting) _startupReadings = null;
                 }
@@ -620,6 +640,7 @@ namespace FanTemp.src.SystemServices
                 {
                     if (_disposed || (manual && !CanRescan)) return;
                     if (!manual && enableControllers && (_computer.IsControllerEnabled || !ShouldEnableController())) return;
+                    _hardwareGeneration++;
                     Fans.Closing();
                     // 1. 清理业务缓存
                     _networkManager.ClearCache();
@@ -665,14 +686,14 @@ namespace FanTemp.src.SystemServices
         // =========================================================
         private void DisableSensorHistory()
         {
-            try { _computer.Accept(new DisableHistoryVisitor(Fans)); }
+            try { _computer.Accept(new DisableHistoryVisitor()); }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[MemoryFix] Failed: {ex.Message}"); }
         }
 
         // 递归更新子硬件，确保 SuperIO 刷新
         private void UpdateWithSubHardware(IHardware hw)
         {
-            Fans.UpdateHardware(hw);
+            Fans.UpdateHardware(hw, _cfg.RefreshMs);
             foreach (var sub in hw.SubHardware) UpdateWithSubHardware(sub);
         }
 
@@ -731,9 +752,9 @@ namespace FanTemp.src.SystemServices
 
         #region Inner Visitors
         /// <summary>
-        /// 关闭未参与温控的传感器历史记录。
+        /// FanTemp 单独保存趋势数据，所有传感器均关闭硬件库的历史记录。
         /// </summary>
-        private class DisableHistoryVisitor(FanRuntime fans) : IVisitor
+        private class DisableHistoryVisitor : IVisitor
         {
             public void VisitComputer(IComputer computer) => computer.Traverse(this);
             public void VisitHardware(IHardware hardware)
@@ -743,8 +764,7 @@ namespace FanTemp.src.SystemServices
             }
             public void VisitSensor(ISensor sensor)
             {
-                // 控扇期间保留温源的最近时间戳，供失效检测使用。
-                if (!fans.Tracks(sensor)) sensor.ValuesTimeWindow = TimeSpan.Zero;
+                sensor.ValuesTimeWindow = TimeSpan.Zero;
             }
             public void VisitParameter(IParameter parameter) { }
         }

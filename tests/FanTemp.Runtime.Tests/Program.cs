@@ -65,38 +65,40 @@ var defaults = new FanRuntimeSettings();
 Check(defaults.GetValue(id + "/control/value", "0") == "100" &&
       defaults.GetValue(id + "/control/mode", "0") == "0",
       "initialization does not enable software mode or prime the first write with zero");
-var start = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
 FanRuntime.SensorStatus Sample(int observedAt, int elapsed, int interval = 1000)
 {
-    var watch = new FanRuntime.SampleWatch(0, start, direct: false);
-    if (observedAt >= 0) watch.Observe(observedAt, start.AddMilliseconds(observedAt), 33);
+    var watch = new FanRuntime.SampleWatch(0);
+    if (observedAt >= 0) watch.Observe(observedAt, 33, SensorType.Temperature);
     return watch.Status(elapsed, interval);
 }
-Check(Sample(-1, 1000) == FanRuntime.SensorStatus.Priming, "never use a stale value from a previous session");
-Check(Sample(-1, 8000) == FanRuntime.SensorStatus.Stale, "absent timestamp expires");
-Check(Sample(3500, 4000) == FanRuntime.SensorStatus.Fresh, "new timestamp permits evaluation");
+Check(Sample(-1, 1000) == FanRuntime.SensorStatus.Priming, "new session starts without a usable sample");
+Check(Sample(-1, 8000) == FanRuntime.SensorStatus.Stale, "absent sample expires");
+Check(Sample(3500, 4000) == FanRuntime.SensorStatus.Fresh, "fresh sample permits evaluation");
 Check(Sample(1000, 9000) == FanRuntime.SensorStatus.Fresh && Sample(1000, 9001) == FanRuntime.SensorStatus.Stale,
-      "a one-second sampling interval tolerates exactly eight seconds of timestamp age");
+      "a one-second interval tolerates exactly eight seconds of sample age");
 Check(Sample(3500, 12000) == FanRuntime.SensorStatus.Stale, "frozen sensor times out");
-Check(Sample(100, 21000, 5000) == FanRuntime.SensorStatus.Fresh, "slow polling allows four LHM samples");
+Check(Sample(100, 21000, 5000) == FanRuntime.SensorStatus.Fresh, "slow polling uses its configured interval");
 Check(Sample(100, 30101, 5000) == FanRuntime.SensorStatus.Stale, "slow polling also expires");
-var package = new FanRuntime.SampleWatch(0, start, direct: true);
-package.Observe(1000, start, 33);
-package.Observe(9510, start, 33);
-Check(package.Status(9510, 1000) == FanRuntime.SensorStatus.Fresh,
-      "Intel package read renews a constant 33 C without waiting for a four-sample history entry");
-package.Observe(20547, start, 32);
-Check(package.Status(20547, 1000) == FanRuntime.SensorStatus.Fresh, "fresh Intel reading after an 11037 ms gap");
-package.Observe(30000, start, null);
-Check(package.Status(30000, 1000) == FanRuntime.SensorStatus.Stale, "invalid package data never renews freshness");
-var history = new FanRuntime.SampleWatch(0, start, direct: false);
-history.Observe(100, start, 33);
-Check(history.Status(100, 1000) == FanRuntime.SensorStatus.Priming, "prior session timestamp is not evidence");
-history.Observe(1000, start.AddSeconds(1), 33);
-history.Observe(9510, start.AddSeconds(1), 34);
-Check(history.Status(9510, 1000) == FanRuntime.SensorStatus.Stale, "a cached history timestamp cannot renew a sample");
-history.Observe(10000, start.AddHours(-1), 34);
-Check(history.Status(10000, 1000) == FanRuntime.SensorStatus.Fresh, "clock correction does not expire a new sample");
+var reading = new FanRuntime.SampleWatch(0);
+reading.Observe(1000, 33, SensorType.Temperature);
+reading.Observe(9510, 33, SensorType.Temperature);
+Check(reading.Status(9510, 1000) == FanRuntime.SensorStatus.Fresh,
+      "equal temperatures from separate updates are fresh");
+foreach (float? invalid in new float?[] { null, float.NaN, float.PositiveInfinity, 0, -1 })
+{
+    reading.Observe(20547, invalid, SensorType.Temperature);
+    Check(reading.Status(20547, 1000) == FanRuntime.SensorStatus.Stale, $"invalid temperature {invalid} cannot renew a sample");
+}
+var ignoredWrite = new FakeControl { IgnoreWrite = true };
+var rejected = new FanOutputs();
+bool refused = false;
+try { rejected.Apply(id, ignoredWrite, duty, 1); }
+catch (InvalidOperationException) { refused = true; }
+Check(refused && rejected.ReleaseAll(), "a controller refusing software mode is not reported as applied");
+var ignoredRelease = new FakeControl { IgnoreRestore = true };
+var stuck = new FanOutputs();
+stuck.Apply(id, ignoredRelease, duty, 1);
+Check(!stuck.ReleaseAll(), "a controller remaining in software mode cannot report a successful release");
 FanFaultChecks.Run(Check);
 
 sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : IControl
@@ -104,6 +106,9 @@ sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : ICont
     public readonly List<int> Log = [];
     public bool FailRestore { get; set; }
     public bool FailWrite { get; set; }
+    public bool IgnoreWrite { get; set; }
+    public bool IgnoreRestore { get; set; }
+    public Action? OnRestore { get; set; }
     public ControlMode ControlMode { get; private set; }
     public float SoftwareValue { get; private set; } = initialValue;
     public float MinSoftwareValue => 20.25f;
@@ -112,6 +117,7 @@ sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : ICont
     public ISensor Sensor => sensor ?? throw new NotSupportedException();
     public void SetSoftware(float value)
     {
+        if (IgnoreWrite) return;
         ControlMode = ControlMode.Software;
         SoftwareValue = value;
         Log.Add((int)value);
@@ -119,6 +125,8 @@ sealed class FakeControl(ISensor? sensor = null, float initialValue = 0) : ICont
     }
     public void SetDefault()
     {
+        OnRestore?.Invoke();
+        if (IgnoreRestore) return;
         Log.Add(-1);
         if (FailRestore) throw new IOException("Synthetic restore failure");
         ControlMode = ControlMode.Default;

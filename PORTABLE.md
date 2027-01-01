@@ -1,4 +1,4 @@
-# FanTemp V1.1.0
+# FanTemp V1.1.1
 
 简体中文在前，英文在后。 / The English guide follows the Chinese guide.
 
@@ -44,7 +44,8 @@
 
 - **选择测速接口**　在「硬件与系统」中，对照接口名、转速和设备型号，为 CPU 风扇、CPU 水泵或机箱风扇选择测速接口，然后点「应用」。在「监控项显示」中勾选需要显示的转速。自动模式无法识别机箱风扇时，面板显示 `--`。选中接口明确报告零转速时显示 0 RPM。
 - **查看可调接口**　右击面板或托盘图标，选择「风扇控制 → 设置」。列表按设备型号分组，只列可调接口。CPU 风扇、机箱风扇和水泵通常归在主板下。纯测速和温度传感器不会单独列出。
-- **核对转速**　主界面、任务栏、硬件详情和风扇控制共用测速数据。控制页按同一设备上唯一同名的控制与测速接口配对。实测为零或无法匹配读数都会显示 0 RPM，百分比留空。仅凭 0 RPM 无法判断是否停转。转速大于零时优先显示硬件报告的控制百分比，包括 0%。只有软件请求值时标明「已下发」，两者都没有时留空。
+- **核对转速**　主界面、任务栏、硬件详情和风扇控制共用测速数据。控制页仅在同一设备上有唯一同名的控制与测速接口时配对。缺少读数时显示 `--`，传感器报告零转速时显示 `0 RPM`。仅凭零转速无法判定调速失败。
+- **核对输出**　「已下发」是 FanTemp 向该通道请求的目标百分比。「回读」是硬件报告的百分比，缺测时显示 `--`，实测为零时显示 `0%`。百分比无法换算成实测转速，也不能单独证明驱动已接受最新指令。FanTemp 不主动切换驱动中的零转速设置。
 - **确认接线**　即使主板只有一个接口持续报出转速，测速编号和控制编号也可能不同。对照主板标识与 BIOS 中的 CPU_FAN、CHA_FAN 或 SYS_FAN 确认。可在「编辑」中为当前模式命名，名称不改变接线或绑定。
 - **接口缺失**　先停止控制并结束测试，再点「重新检测设备」。离线通道可在「未匹配的规则」中重新绑定。部分主板 Super I/O、NVIDIA 和 AMD 接口可通过 LibreHardwareMonitor 控制，部分设备需要 PawnIO 或厂商驱动。能读取转速不一定能调速。独立 USB 水冷和外接控制器没有专用支持。
 
@@ -59,7 +60,9 @@
 5. 勾选「启用自动控制」，点「应用」或「确定」，核对每个接口和控制规则。点「启用控制」或「应用更改」确认，点「返回修改」或按 Esc 继续编辑。运行中修改风扇方案也需要确认。直接从托盘选择模式会请求启用该模式，确认并保存后生效。
 6. 要停止并保持停用，选择「风扇控制 → 停止控制」，确认硬件已恢复。正常退出会尝试交还控制权。若保存的设置仍启用自动控制，下次启动会在用户、接口和来源校验通过后尝试恢复。「硬件与系统 → 托盘图标动画」默认开启。停止控制时图标暂停旋转。动画速度与 RPM 无关。
 
-**等待温度**　即使面板仍显示温度，温控曲线也可能暂时收不到新样本。采样超时时，FanTemp 会暂停整套软件调速并尝试交还硬件，保留自动控制开关和原方案。超时持续时只提醒一次。原温度源恢复有效采样、设备和原方案的控制权限核验通过后，调速会自动继续，无需重新开启。主动停止后不会自动继续。
+**等待温度**　即使面板仍显示温度，温控曲线也可能暂时收不到新样本。采样超时时，FanTemp 只暂停依赖该温度源的通道并尝试交还硬件。固定输出和使用其他正常温度源的通道继续运行。自动控制开关和原方案保持不变。
+
+同一通道使用多个温度源时，所有原温度源都恢复有效采样、设备和控制权限核验通过后，该通道才会自动继续调速。主动停止后不会自动继续。短暂超时不弹窗，持续超时或短时间内反复中断时会合并提醒。
 
 **控制已停止**　温度源丢失、读数无效、接口变更、控制冲突或写入失败时，FanTemp 会停止整套软件控制并尝试交还硬件。排除故障后需手动启用。
 
@@ -124,7 +127,8 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 
 - **Choose a speed sensor.** Under **System**, check the header, RPM and device model, select a sensor for the CPU fan, pump or case fan, then click **Apply**. Under **Monitor Items**, choose which speeds to display. If automatic mode cannot identify a case fan, the panel shows `--`. A sensor reporting zero shows 0 RPM.
 - **Find adjustable outputs.** Right-click the panel or tray icon and choose **Fan control → Settings**. The list groups controllable outputs by device model. CPU fans, case fans and pumps usually appear under the motherboard. Read-only speed and temperature sensors have no separate control rows.
-- **Read the columns.** The panel, taskbar, hardware details and fan control share speed samples. The control list pairs a unique output and a unique same-name speed sensor on the same device. Both a measured zero and a missing match display as 0 RPM with a blank percentage. This alone cannot confirm a stopped fan. Above zero RPM, hardware-reported duty takes priority, including a reported 0%. A software request alone is marked **Commanded**. The percentage stays blank when neither is available.
+- **Check fan speed.** The panel, taskbar, hardware details and fan control share speed samples. The control page pairs an output with a speed sensor only when each has a unique matching name on the same device. A missing reading appears as `--`. A sensor reporting zero shows `0 RPM`. Zero RPM alone does not indicate a failed command.
+- **Check output.** For each channel, **Sent** shows the percentage FanTemp requested. **Readback** shows the percentage reported by the hardware, with `--` for a missing reading and `0%` for a reported zero. Neither percentage tells you the actual RPM or proves that the driver accepted the latest command. FanTemp does not toggle the driver's Zero RPM setting.
 - **Check the wiring.** Speed sensor and control numbers can differ even when only one motherboard sensor shows a steady positive speed. Check the board and BIOS labels, such as CPU_FAN, CHA_FAN or SYS_FAN. Under **Edit**, a name applies to the current profile and leaves the control binding intact.
 - **Missing outputs.** Stop control and end any test before choosing **Rescan devices**. Rebind offline channels under **Unmatched rules**. LibreHardwareMonitor supports some motherboard Super I/O, NVIDIA and AMD outputs. Some devices require PawnIO or vendor drivers. A speed reading alone does not establish control support. There is no dedicated support for USB liquid coolers or external controllers.
 
@@ -139,7 +143,9 @@ The fan icon beside the panel title is static. In the two-row taskbar, each colu
 5. Select **Enable automatic control**, then **Apply** or **OK**. Review each connector and its rule. Choose **Enable control** or **Apply changes** to confirm. **Back to editing** or Esc returns to the draft. Changing a running plan also requires confirmation. Selecting a profile directly from the tray requests activation after review and a successful save.
 6. To stop control and keep it off, choose **Fan control → Stop control** and verify recovery. A normal exit attempts to release the outputs. If automatic control remains enabled in the saved settings, the next launch tries to resume it after checking the user, outputs and sources. **Settings → System → Tray animation** is on by default. The icon pauses when control stops. Its speed is independent of RPM.
 
-**Waiting for temperature** — A curve may stop receiving fresh samples while the panel still shows a temperature. If sampling times out, FanTemp pauses the entire plan and tries to return control to hardware. It keeps your plan and automatic control setting. You get one notification if the timeout persists. Control resumes automatically after the original sources provide fresh, valid readings and the device and permission checks pass. Stopping control yourself prevents automatic resumption.
+**Waiting for temperature** — A curve may stop receiving fresh samples while the panel still shows a temperature. If sampling times out, FanTemp pauses only the channels that depend on that sensor and tries to return them to hardware control. Fixed outputs and channels using other healthy sensors keep running. FanTemp keeps your plan and automatic control setting.
+
+If a channel uses multiple temperature sources, it resumes automatically only when all its original sources provide fresh, valid readings and the device and permission checks pass. Stopping control yourself prevents automatic resumption. Brief interruptions are silent. FanTemp groups notifications for a persistent timeout or repeated interruptions close together.
 
 **Control stopped** — A missing sensor, invalid reading, changed fan channel, control conflict or failed write stops the entire plan. FanTemp tries to return control to hardware. Resolve the issue before enabling control again manually.
 

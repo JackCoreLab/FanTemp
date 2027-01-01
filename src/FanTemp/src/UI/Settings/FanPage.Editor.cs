@@ -125,8 +125,9 @@ internal sealed partial class FanPage
             _live.Add(() =>
             {
                 test.Text = Runtime?.IsTesting == true ? T("CancelTest") : T("Test") + " · 5 s";
-                test.Enabled = _snapshot.Waiting == null && device != null &&
-                    channel.FixedPercent >= device.Minimum && channel.FixedPercent <= device.Maximum;
+                var current = _snapshot.Devices.FirstOrDefault(d => d.Id == channel.Id);
+                test.Enabled = current is { Waiting: null } &&
+                    channel.FixedPercent >= current.Minimum && channel.FixedPercent <= current.Maximum;
             });
             OutputSummary(channel);
             Caption(Row(40), T("Draft"), 0, WidthUnits);
@@ -211,12 +212,12 @@ internal sealed partial class FanPage
             var result = _preview.Evaluate(channel, sourceValues);
             var device = _snapshot.Devices.FirstOrDefault(d => d.Id == channel.Id);
             bool outside = device != null && result.Percent is int percent && (percent < device.Minimum || percent > device.Maximum);
-            string? issue = RuntimeIssue ?? (device == null ? T("Missing") :
+            string? issue = RuntimeIssue(device?.Waiting) ?? (device == null ? T("Missing") :
                 result.MissingInput ? T("SourceMissing") : outside ? T("Invalid") : null);
             output.ForeColor = issue == null ? Accent : Warning;
             string target = result.Percent is int value ? value + "%" : T("Hardware");
-            string sent = device?.Percent is int actual ? $"     ·     {T("Live")}  {actual}%" : "";
-            string source = result.SensorId is string id ? "     ·     " + SensorName(id) : "";
+            string sent = device?.Percent != null ? "   ·   " + OutputReadings(device, "   ·   ") : "";
+            string source = result.SensorId is string id ? "   ·   " + SensorName(id) : "";
             output.Text = issue ?? $"{T("Preview")}  {target}{sent}{source}";
         });
     }

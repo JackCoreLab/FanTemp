@@ -1,62 +1,64 @@
 <p align="center"><img src="src/FanTemp/resources/assets/app.png" width="64" alt=""></p>
 <h1 align="center">FanTemp</h1>
-<p align="center"><strong>Windows 桌面与任务栏硬件监控 · 自定义风扇曲线</strong></p>
-<p align="center">简体中文　·　<a href="README.en.md">English</a></p>
+<p align="center"><strong>Windows desktop and taskbar monitoring with custom fan curves</strong></p>
+<p align="center">English · <a href="README.zh-CN.md"><strong>简体中文</strong></a></p>
 <p align="center">
-  <strong>V1.1.0 · Windows x64</strong>　·　<a href="https://github.com/JackCoreLab/FanTemp/releases/download/v1.1.0/FanTemp-V1.1.0-Portable-win-x64.zip"><strong>下载便携版</strong></a>　·　<a href="https://github.com/JackCoreLab/FanTemp/releases/tag/v1.1.0">版本说明</a>　·
-  <a href="PORTABLE.md">使用说明</a>
+  <strong>V1.1.1 · Windows x64</strong> · <a href="https://github.com/JackCoreLab/FanTemp/releases/download/v1.1.1/FanTemp-V1.1.1-Portable-win-x64.zip"><strong>Download portable ZIP</strong></a> · <a href="https://github.com/JackCoreLab/FanTemp/releases/tag/v1.1.1">Release notes</a> ·
+  <a href="PORTABLE.md#english">User guide</a>
 </p>
 
-在桌面看 CPU、GPU 温度和转速，在任务栏留几项常用读数。需要调速时，打开同一个设置面板，就能为支持的风扇接口选择温度源、编辑曲线并预览输出。
+Watch CPU and GPU temperatures and fan speeds on your desktop, or keep a few readings in the taskbar. When you want to adjust cooling, use the same settings window to select a temperature source, edit a fan curve and preview its output.
 
 <p align="center">
-  <img src="docs/images/panel-zh.png" width="30%" alt="桌面面板显示 CPU、GPU 的使用率、温度和转速">
-  <img src="docs/images/fans-zh.png" width="58%" alt="风扇控制按主板和显卡型号分组，显示每个可调接口的转速和控制方式">
+  <img src="docs/images/panel-en.png" width="30%" alt="Desktop panel showing CPU and GPU usage, temperatures and fan speeds">
+  <img src="docs/images/fans-en.png" width="58%" alt="Controllable fan headers grouped by motherboard and graphics card, with RPM and control modes">
 </p>
-<p align="center"><em>桌面面板与风扇控制列表。图中读数为模拟数据，接口名称和接线仅作示例。</em></p>
+<p align="center"><em>Desktop panel and fan controls. Readings are simulated. Header names and connections are examples.</em></p>
 
-## 第一次使用
+## Get started
 
-1. 确认已安装 [.NET 10 桌面运行时 x64](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)。便携版不含运行时。
-2. 将 `FanTemp-V1.1.0-Portable-win-x64.zip` 完整解压到可写文件夹。保留同级的 `resources`，双击 `FanTemp.exe`。程序会请求管理员权限，设置和历史记录保存在 `data`。
-3. 右击面板或托盘图标，打开 **设置面板 → 监控项显示**，分别为主界面和任务栏选择项目。想看风扇转速或 FPS 时，勾选对应项目并点击 **应用**。
+1. Check that the [.NET 10 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) is installed. The portable build uses the system runtime.
+2. Extract all of `FanTemp-V1.1.1-Portable-win-x64.zip` to a writable folder. Keep `resources` beside `FanTemp.exe` and run the executable. FanTemp requests administrator access and saves settings and history in `data`.
+3. Right-click the panel or tray icon and open **Settings → Monitor Items**. Choose separate items for the desktop and taskbar. To see fan speeds or FPS, enable those items and click **Apply**.
 
-**只看数据时，保持风扇控制关闭即可。** 新配置默认不接管风扇。右键菜单的 **语言/Language** 支持简体中文、繁体中文、英语、德语、西班牙语、法语、日语、韩语和俄语。
+**For monitoring alone, leave fan control off.** It starts disabled on a fresh configuration. The **Language** menu offers English, Simplified Chinese, Traditional Chinese, German, Spanish, French, Japanese, Korean and Russian.
 
-## 选择监控来源
+## Choose what to monitor
 
-| 想看什么 | 在哪里设置 |
+| Reading | Where to set it up |
 | --- | --- |
-| CPU 封装温度、GPU 核心或热点温度 | 在 **硬件与系统** 选择设备与可用的测温点。CPU 频率默认显示整体速度，电压默认优先显示 VID。 |
-| CPU 风扇、机箱风扇或水泵转速 | 在 **硬件与系统** 选择测速接口。更换显示来源不会改变风扇控制规则。 |
-| 网速、磁盘读写、内存和显存 | 在 **监控项显示** 选择项目和顺序。自动模式汇总在线物理网卡和物理磁盘。也可在 **硬件与系统** 指定单个设备。 |
-| 游戏或日常桌面的 FPS | 启用 **实时帧率**。随包的 PresentMon 先看前台应用，再看桌面合成事件。没有足够的新帧时显示 `--`。 |
+| CPU package, GPU core or hotspot temperature | Choose the device and an available sensor under **System**. CPU speed defaults to the overall reading. CPU voltage prefers VID. |
+| CPU fan, case fan or pump speed | Select the RPM sensor under **System**. Changing the displayed source leaves control rules intact. |
+| Network traffic, disk activity, RAM and VRAM | Choose and reorder items under **Monitor Items**. Automatic mode totals active physical adapters and physical drives. To follow one device, select it under **System**. |
+| Game and desktop FPS | Enable **FPS**. The bundled PresentMon tracks the foreground app first, then the desktop compositor. Insufficient recent frames appear as `--`. |
 
-## 为一个风扇设置温控曲线
+## Set up a fan curve
 
-在 **设置面板 → 风扇控制** 选择标准、静音、性能或游戏模式，核对设备和接口后点击 **编辑**。可以交给硬件自动控制，也可以指定固定输出或温控曲线。
+Open **Settings → Fan control**, choose Normal, Quiet, Performance or Gaming, then check the device and click **Edit** beside the correct header. Select hardware control, a fixed output or a fan curve.
 
-![温控曲线编辑器，横轴为温度，纵轴为输出百分比](docs/images/curve-zh.png)
+![Fan curve editor showing temperature on the horizontal axis and requested output on the vertical axis](docs/images/curve-en.png)
 
-图中选中了 **50°C、40%** 的节点，橙色标记处的预览输出为 **47%**。拖动节点可以调整曲线。同一接口绑定多个温度源时，取各条曲线请求的最高输出。编辑后勾选 **启用自动控制**，点击 **应用** 并核对变更。可用 `.preset` 保存单条曲线，或用 `.tfc` 备份四个模式。
+The selected point sets **40% at 50°C**. The orange marker shows a preview of **47%** at the sampled temperature. Drag points to reshape the curve. If several temperature sources control one output, the highest request wins. Select **Enable automatic control**, click **Apply** and review the changes. Save one curve as a `.preset` file or back up all four profiles in a `.tfc` file.
+
+If a temperature sample times out, FanTemp pauses only the channels that use that source and attempts to return them to hardware control. Curves resume when all required sensors recover and the channel checks pass. The control page separates requested output from device feedback. It shows `-- RPM` for a missing reading and `0 RPM` for a measured zero.
 
 > [!WARNING]
-> 调速前请对照主板说明和 BIOS 核实接线、最低稳定输出及散热保护，并关闭其他控制同一接口的软件。可用接口取决于硬件与驱动，部分主板需要 PawnIO。控制页的 `0 RPM` 也可能表示未匹配到测速信号。异常时选择 **风扇控制 → 停止控制** 并检查实际转速。程序崩溃或驱动故障后无法保证恢复硬件控制。
+> Check connections, minimum stable output and cooling safeguards against your board manual and BIOS. Close other tools controlling the same outputs. Support depends on the hardware and drivers. Some boards require PawnIO. If something goes wrong, choose **Fan control → Stop control** and verify actual speeds. A crash or driver failure can prevent a return to hardware control.
 
-本地监控和调速无需启用联网插件或网页版。部分插件请求与网速测试跳过 HTTPS 证书校验，建议暂不使用。网页版使用 HTTP，默认未设密码，请勿直接暴露到公网。详见[使用说明](PORTABLE.md)。
+Local monitoring and fan control work with plugins and the web view disabled. Some plugin requests and the network speed test skip HTTPS certificate validation. Avoid these features for now. The optional web view uses HTTP with no password by default. Keep it off the public internet. See the [user guide](PORTABLE.md#english).
 
-## 从源码构建
+## Build from source
 
-在 Windows x64 安装 .NET 10 SDK 和 PowerShell 7，在项目根目录执行以下命令。首次构建需要从 NuGet 下载依赖。
+Use Windows x64, the .NET 10 SDK and PowerShell 7. Run these commands from the repository root. The first build downloads packages from NuGet.
 
 ```powershell
 dotnet build FanTemp.slnx -c Release
 ./build-portable.ps1
 ```
 
-`发布/` 中只保留最新的便携包和源码包。只想生成解压目录时，运行 `./build-portable.ps1 -BuildOnly`，输出位于 `dist/`。更多细节见[开发与维护指南](DEVELOPMENT.md)。
+The `发布/` folder keeps the latest portable and source archives. Run `./build-portable.ps1 -BuildOnly` for just the unpacked app in `dist/`. See the [developer guide in Chinese](DEVELOPMENT.md) for implementation details.
 
-以下测试使用模拟数据和离屏界面。请在目标硬件上单独核实传感器、调速和异常恢复。
+These checks use simulated hardware and offscreen controls. Verify sensor readings, fan control and recovery separately on the target hardware.
 
 ```powershell
 dotnet run --project tests/FanTemp.FanControl.Tests -c Release
@@ -64,6 +66,6 @@ dotnet run --project tests/FanTemp.Runtime.Tests -c Release
 dotnet run --project tests/FanTemp.UI.Tests -c Release
 ```
 
-## 开源许可与致谢
+## License and credits
 
-FanTemp 基于 [LiteMonitor](https://github.com/Diorser/LiteMonitor) 和 [FanCtrl](https://github.com/lich426/FanCtrl) 独立改编，使用 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 与 [PresentMon](https://github.com/GameTechDev/PresentMon)。应用图标和托盘动画素材来自 FanCtrl。项目采用 [GNU GPL v3](LICENSE)，各组件的许可及作者信息见[第三方声明](THIRD-PARTY-NOTICES.md)。
+FanTemp is an independent adaptation of [LiteMonitor](https://github.com/Diorser/LiteMonitor) and [FanCtrl](https://github.com/lich426/FanCtrl). It uses [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) and [PresentMon](https://github.com/GameTechDev/PresentMon). The application icon and tray animation frames come from FanCtrl. FanTemp is released under [GNU GPL v3](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) for individual licenses and credits.

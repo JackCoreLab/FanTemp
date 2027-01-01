@@ -44,7 +44,7 @@ namespace FanTemp.src.UI.Helpers
             _winHelper = winHelper;
             _tray = new NotifyIcon();
             _trayAnimation = new TrayFanAnimation(icon => _tray.Icon = icon,
-                () => _cfg.Fans.Enabled && HardwareMonitor.Instance?.Fans.Snapshot.Waiting == null);
+                () => _cfg.Fans.Enabled && HardwareMonitor.Instance?.Fans.Snapshot is not { Waiting: not null, PartialWaiting: false });
         }
 
         public void Initialize()
