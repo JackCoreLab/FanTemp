@@ -6,7 +6,7 @@ FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇
 
 [构建与测试](#1-第一次接手项目) · [代码导航](#2-从任务找到代码) · [数据保存与恢复](#3-便携目录与配置生命周期) · [设置生效流程](#4-设置如何从编辑变为生效) · [转速与控制](#5-风扇控制的三个边界) · [维护与排查](#6-常见维护任务与排查) · [打包检查](#7-打包与交付检查)
 
-本文放在项目根目录。用户操作见 [便携版说明](PORTABLE.md)，构建概览见 [中文介绍](README.zh-CN.md) 和 [英文主页](README.md)，上游来源和许可见 [第三方说明](THIRD-PARTY-NOTICES.md) 与 [LICENSE](LICENSE)。
+本文放在项目根目录。用户操作见 [便携版说明](PORTABLE.md)，项目概览见 [中文介绍](README.zh-CN.md) 和 [英文主页](README.md)，上游来源和许可见 [第三方说明](THIRD-PARTY-NOTICES.md) 与 [LICENSE](LICENSE)。
 
 ## 1. 第一次接手项目
 
@@ -219,7 +219,7 @@ FanTemp/
 - 脚本优先使用 `.tools/dotnet/dotnet.exe`，否则从 PATH 查找 .NET 10 SDK。使用 `-NoRestore` 前应确保主项目已完成对应 `win-x64` 目标的依赖还原，且脚本使用的包缓存可用。
 - `./build-portable.ps1 -BuildOnly` 只在 `dist/` 生成轻量便携版目录，省略 `-BuildOnly` 才会生成便携版和源码 ZIP。
 - `dist/` 存放解压版。遇到重名目录会给新目录加时间后缀。使用脚本输出的 EXE 路径，避免误开旧目录。
-- 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.1.1` 对应关于页面 `V1.1.1`、Windows 文件版本和应用清单版本 `1.1.1.0`，发布时使用 Git 标签 `v1.1.1`。发版前同步更新 [JackCoreLab/FanTemp](https://github.com/JackCoreLab/FanTemp) 的英文主页 `README.md`、中文介绍 `README.zh-CN.md` 中的下载地址和说明文档中的版本号。
+- 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.1.1` 对应关于页面 `V1.1.1`、Windows 文件版本和应用清单版本 `1.1.1.0`，发布时使用 Git 标签 `v1.1.1`。发版时同步说明文档中的版本号，在 GitHub Releases 发布更新说明和下载包。英文主页 `README.md` 和中文介绍 `README.zh-CN.md` 只保留通用项目介绍，不添加产品版本号、更新记录或下载入口。
 - `发布/` 中只保留最新的 `FanTemp-V1.1.1-Portable-win-x64.zip` 和 `FanTemp-V1.1.1-Source.zip`。脚本校验两个包后再成套替换，替换失败会尝试恢复上一套。跨版本打包时，上一版完整发布包会归档到 `.tools/release-history-时间戳/`。打包不会上传 GitHub。
 - 便携包的文件清单和源码包的 `$sourceEntries` 分开维护。源码 ZIP 包含本指南、中英文 README 和界面截图。增加新资源类型、项目或文档时，应检查是否需要纳入相应清单。
 
