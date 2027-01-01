@@ -559,7 +559,7 @@ internal sealed partial class FanPage : SettingsPageBase
     private void Backup() => FileAction(() =>
     {
         using var picker = new SaveFileDialog { Title = T("Backup"), Filter = "FanTemp|*.tfc", DefaultExt = "tfc",
-            RestoreDirectory = true, OverwritePrompt = true, InitialDirectory = AppContext.BaseDirectory };
+            RestoreDirectory = true, OverwritePrompt = true, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) };
         if (picker.ShowDialog(this) == DialogResult.OK) FanBackup.Write(picker.FileName, Plan);
     });
 

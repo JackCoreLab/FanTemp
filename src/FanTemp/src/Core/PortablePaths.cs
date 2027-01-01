@@ -5,12 +5,21 @@ namespace FanTemp;
 
 internal static class PortablePaths
 {
-    // Resolve from the executable even when launched from a shortcut or a different working directory.
-    internal static readonly string DataDirectory = Path.Combine(AppContext.BaseDirectory, "data");
-    internal static readonly string Settings = Path.Combine(DataDirectory, "settings.json");
-    internal static readonly string HardwareHistory = Path.Combine(DataDirectory, "HardwareHistory.json");
-    internal static readonly string TrafficHistory = Path.Combine(DataDirectory, "TrafficHistory.json");
-    internal static readonly string ErrorLog = Path.Combine(DataDirectory, "FanTemp_Error.log");
+    private static string? _dataDirectory;
+    internal static string DataDirectory => _dataDirectory ?? throw new InvalidOperationException("Data directory not initialized.");
+    internal static string Settings => Path.Combine(DataDirectory, "settings.json");
+    internal static string HardwareHistory => Path.Combine(DataDirectory, "HardwareHistory.json");
+    internal static string TrafficHistory => Path.Combine(DataDirectory, "TrafficHistory.json");
+    internal static string ErrorLog => Path.Combine(DataDirectory, "FanTemp_Error.log");
+
+    // Set once at startup, before any service caches a file name.
+    internal static void Initialize(string localAppData)
+    {
+        if (_dataDirectory != null) throw new InvalidOperationException("Data directory already initialized.");
+        if (string.IsNullOrWhiteSpace(localAppData) || !Path.IsPathRooted(localAppData))
+            throw new DirectoryNotFoundException("LocalApplicationData is unavailable.");
+        _dataDirectory = Path.Combine(localAppData, "FanTemp");
+    }
 
     internal static void CommitFile(string temporary, string destination)
     {

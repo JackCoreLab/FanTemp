@@ -377,7 +377,7 @@ internal sealed partial class FanPage
         Button(tools, T("PresetSave"), 117, 110, () => FileAction(() =>
         {
             using var picker = new SaveFileDialog { Title = T("PresetSave"), DefaultExt = "preset", Filter = presetFilter,
-                RestoreDirectory = true, InitialDirectory = AppContext.BaseDirectory, OverwritePrompt = true };
+                RestoreDirectory = true, InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), OverwritePrompt = true };
             if (picker.ShowDialog(this) == DialogResult.OK) FanPreset.Write(picker.FileName, rule);
         }));
         var paste = Button(tools, T("Paste"), 351, 110, () =>

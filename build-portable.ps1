@@ -15,7 +15,6 @@ $name = "FanTemp-V$version"
 $languageFiles = @('de', 'en', 'es', 'fr', 'ja', 'ko', 'ru', 'zh-tw', 'zh') | ForEach-Object { "resources/lang/$_.json" }
 
 $fpsFiles = @('resources/PresentMon/PresentMon.exe', 'resources/PresentMon/LICENSE.txt', 'resources/PresentMon/THIRD_PARTY.txt')
-$required = @('FanTemp.exe')
 
 # 单文件发布必须包含真实运行库、全部内置模板和离线说明。检查嵌入字节，不运行程序。
 function Test-FanTempResource($assembly, [string]$resource, [string]$source) {
@@ -29,7 +28,7 @@ function Test-FanTempResource($assembly, [string]$resource, [string]$source) {
     finally { $stream.Dispose() }
 }
 
-# 便携版使用 Windows 上的 .NET Framework。BuildOnly 只生成解压目录。
+# BuildOnly 在独立构建目录中生成可直接运行的 EXE。
 $oldHome = $env:DOTNET_CLI_HOME
 $oldPackages = $env:NUGET_PACKAGES
 Push-Location -LiteralPath $PSScriptRoot
@@ -38,7 +37,7 @@ try {
     $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.tools/packages'
     $sdk = & $dotnet --version | Select-Object -Last 1
     if ($LASTEXITCODE -ne 0 -or [int]($sdk.Split('.')[0]) -lt 8) { throw '需要 .NET SDK 8 或更高版本。' }
-    # 便携目录可能含用户配置，重复构建时只给该目录加后缀。
+    # 保留先前构建的目录，避免覆盖正在运行的程序。
     $outputBase = Join-Path $PSScriptRoot "dist/$name-Portable-win-x64"
     $output = $outputBase
     while (Test-Path -LiteralPath $output) {
@@ -84,11 +83,11 @@ try {
         Test-FanTempResource $assembly "FanTemp.lib.$library.dll" (Join-Path $build "$library.dll")
     }
 
-    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $output 'FanTemp.exe'))
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
     if ($info.ProductName -ne 'FanTemp' -or $info.ProductVersion -ne "V$version" -or $info.FileVersion -ne "$version.0") {
         throw '程序版本与发布包不一致 FanTemp.exe'
     }
-    Write-Output (Join-Path $output 'FanTemp.exe')
+    Write-Output $exe
 }
 finally {
     Pop-Location
@@ -100,7 +99,7 @@ if ($BuildOnly) { return }
 
 $release = Join-Path $PSScriptRoot '发布'
 [void][IO.Directory]::CreateDirectory($release)
-$portableZip = Join-Path $release "$name-Portable-win-x64.zip"
+$portableExe = Join-Path $release 'FanTemp.exe'
 $sourceZip = Join-Path $release "$name-Source.zip"
 
 # 源码包只收录构建与测试输入，避免夹带参考仓库、个人配置、SDK 或编译结果。
@@ -144,32 +143,35 @@ function New-FanTempArchive([string]$zipPath, [string]$base, [string]$prefix, [s
     finally { $check.Dispose() }
 }
 
-# 只归档同时具有程序包和源码包的完整版本。
+# 只替换已识别的程序和对应源码，其他文件保持原样。
 function Get-FanTempReleaseFiles {
-    foreach ($app in Get-ChildItem -LiteralPath $release -File) {
-        if ($app.Name -notmatch '^(FanTemp-V\d+\.\d+\.\d+)-Portable-win-x64\.zip$') { continue }
-        $product = $Matches[1]
-        $source = Join-Path $release "$product-Source.zip"
-        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
-        $files = @($app, (Get-Item -LiteralPath $source))
-        foreach ($file in $files) {
-            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "发布包是链接，停止替换 $file" }
-            $entry = if ($file.FullName -eq $source) { "$product-Source/src/FanTemp/FanTemp.csproj" } else { 'FanTemp/FanTemp.exe' }
-            $zip = [IO.Compression.ZipFile]::OpenRead($file.FullName)
-            try { if (!$zip.GetEntry($entry)) { throw "无法识别发布包，停止替换 $file" } }
-            finally { $zip.Dispose() }
-        }
-        $files
+    if (!(Test-Path -LiteralPath $portableExe -PathType Leaf)) { return }
+    $app = Get-Item -LiteralPath $portableExe
+    if ($app.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        $app.VersionInfo.ProductName -ne 'FanTemp' -or $app.VersionInfo.ProductVersion -notmatch '^V\d+\.\d+\.\d+$') {
+        throw "无法识别程序，停止替换 $app"
     }
+    $product = "FanTemp-$($app.VersionInfo.ProductVersion)"
+    $source = Get-Item -LiteralPath (Join-Path $release "$product-Source.zip")
+    if ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "源码包是链接，停止替换 $source" }
+    $zip = [IO.Compression.ZipFile]::OpenRead($source.FullName)
+    try {
+        if (!$zip.GetEntry("$product-Source/src/FanTemp/FanTemp.csproj")) { throw "无法识别源码包 $source" }
+    }
+    finally { $zip.Dispose() }
+    $app, $source
 }
 
 $staging = Join-Path $PSScriptRoot 'dist'
 $pending = [ordered]@{}
-foreach ($target in $portableZip, $sourceZip) {
+foreach ($target in $portableExe, $sourceZip) {
     $pending[$target] = Join-Path $staging ([IO.Path]::GetRandomFileName())
 }
 try {
-    New-FanTempArchive $pending[$portableZip] $output 'FanTemp' $required
+    [IO.File]::Copy($exe, $pending[$portableExe])
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath $pending[$portableExe]).Hash) {
+        throw 'FanTemp.exe 校验不一致'
+    }
     New-FanTempArchive $pending[$sourceZip] $PSScriptRoot "$name-Source" $sourceEntries
     if ((Get-Item -LiteralPath $release).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw '发布目录是链接，停止替换。'
@@ -185,7 +187,7 @@ try {
     $migrate = @($previous | Where-Object { !$pending.Contains($_.FullName) }).Count -gt 0
     $backup = if ($migrate) {
         Join-Path $PSScriptRoot ('.tools/release-history-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff'))
-    } else { "$($pending[$portableZip]).bak" }
+    } else { "$($pending[$portableExe]).bak" }
     if ($previous.Count) { New-Item -ItemType Directory -Path $backup | Out-Null }
     $saved = @()
     $installed = @()

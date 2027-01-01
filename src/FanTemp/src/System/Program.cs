@@ -1,6 +1,7 @@
 using System;
 using System.IO;
-using System.Threading; // 必须引用：用于 Mutex
+using System.Security.Principal;
+using System.Threading;
 using System.Windows.Forms;
 using FanTemp.src.SystemServices;
 
@@ -8,75 +9,23 @@ namespace FanTemp
 {
     internal static class Program
     {
-        // 保持 Mutex 引用，防止被 GC 回收
-        private static Mutex? _mutex = null;
+        // All copies run by this account write to the same profile, even across sessions.
+        internal static Mutex OpenInstance(string accountSid, out bool first) =>
+            new(false, @"Global\FanTemp_Instance_" + accountSid, out first);
 
         [STAThread]
         static void Main()
         {
+            using var account = WindowsIdentity.GetCurrent();
+            using var instance = OpenInstance(account.User!.Value, out bool first);
+            if (!first) return;
+
+            PortablePaths.Initialize(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             BuiltInResources.ConfigureDisplay();
-            // =================================================================
-            // ★★★ 1. 单实例互斥锁 (基于文件路径的版本) - 修正版 ★★★
-            // =================================================================
-            bool createNew;
-            string mutexName;
-
-            try
-            {
-                string exePath = Application.ExecutablePath;
-
-                if (string.IsNullOrEmpty(exePath))
-                {
-                    mutexName = "Global\\FanTemp_SingleInstance_Mutex_UniqueKey";
-                }
-                else
-                {
-                    string appFolderPath = Path.GetDirectoryName(exePath);
-
-                    string sanitizedPath = appFolderPath?.ToLower()
-                                                        .Replace('\\', '_')
-                                                        .Replace(':', '_')
-                                                        .Replace('/', '_')
-                                                        .Replace(' ', '_');
-
-                    // [建议] 增加哈希或长度截断，防止路径过长导致 Mutex 名称超过系统限制 (260字符) 从而抛出异常进入 catch
-                    // 这里简单处理：如果生成的名称太长，就取路径的 HashCode 混淆一下
-                    string baseName = $"Global\\FanTemp_SingleInstance_{sanitizedPath}_Mutex";
-                    if (baseName.Length > 250) 
-                    {
-                         // 如果路径太长，使用路径的哈希值来保证唯一性且不超长
-                         baseName = $"Global\\FanTemp_SingleInstance_{sanitizedPath.GetHashCode()}_Mutex";
-                    }
-                    
-                    mutexName = baseName;
-                }
-
-                _mutex = new Mutex(true, mutexName, out createNew);
-            }
-            catch (Exception)
-            {
-                mutexName = "Global\\FanTemp_SingleInstance_Mutex_UniqueKey";
-                _mutex = new Mutex(true, mutexName, out createNew);
-            }
-
-            if (!createNew)
-            {
-                return; 
-            }
-
-            // =================================================================
-            // ★★★ 2. 注册全局异常捕获事件 (保留你的原始逻辑) ★★★
-            // =================================================================
-            // 捕获 UI 线程的异常
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += Application_ThreadException;
-            
-            // 捕获非 UI 线程（后台线程）的异常
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
 
-            // =================================================================
-            // ★★★ 3. 启动应用 ★★★
-            // =================================================================
             try
             {
                 Application.EnableVisualStyles();
@@ -86,10 +35,6 @@ namespace FanTemp
             finally
             {
                 StopFanControl();
-
-                // 显式释放锁
-                _mutex?.ReleaseMutex();
-                _mutex?.Dispose();
             }
         }
 

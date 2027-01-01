@@ -34,11 +34,28 @@ static partial class Program
     {
         try
         {
+            string profile = Path.Combine(AppContext.BaseDirectory, "test-profile", "Local");
+            PortablePaths.Initialize(profile);
+            Check(PortablePaths.DataDirectory == Path.Combine(profile, "FanTemp"), "data is scoped to the supplied local user profile");
+            CheckSingleInstance();
             BuiltInResources.ConfigureDisplay();
             Run();
             return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+
+    static void CheckSingleInstance()
+    {
+        string id = "test-" + Guid.NewGuid().ToString("N");
+        using (FanTemp.Program.OpenInstance(id, out bool first))
+        {
+            using var duplicate = FanTemp.Program.OpenInstance(id, out bool second);
+            using var independent = FanTemp.Program.OpenInstance(id + "-other", out bool other);
+            Check(first && !second && other, "one instance per account, independent of the executable path");
+        }
+        using var restarted = FanTemp.Program.OpenInstance(id, out bool reopened);
+        Check(reopened, "a normal exit allows another instance for the same account");
     }
 
     static void Run()
@@ -51,11 +68,12 @@ static partial class Program
               "WinForms reads the embedded per-monitor DPI setting");
         foreach (var file in new[] { "PORTABLE.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "PresentMon.LICENSE.txt", "PresentMon.THIRD_PARTY.txt" })
             Check(BuiltInResources.ReadText("docs", file).Length > 100, "offline document available: " + file);
-        string dataDir = Path.Combine(AppContext.BaseDirectory, "data");
-        Check(SettingsHelper.FilePath == Path.Combine(dataDir, "settings.json") &&
+        string dataDir = PortablePaths.DataDirectory;
+        Check(File.Exists(Path.Combine(dataDir, "Display.config")) &&
+              SettingsHelper.FilePath == Path.Combine(dataDir, "settings.json") &&
               PortablePaths.HardwareHistory == Path.Combine(dataDir, "HardwareHistory.json") &&
               PortablePaths.TrafficHistory == Path.Combine(dataDir, "TrafficHistory.json") &&
-              PortablePaths.ErrorLog == Path.Combine(dataDir, "FanTemp_Error.log"), "portable data paths");
+              PortablePaths.ErrorLog == Path.Combine(dataDir, "FanTemp_Error.log"), "settings, history and logs share one local user folder");
         UptimeChecks.Run(Check);
         GpuChecks.Run(Check);
         GpuCalibrationChecks.Run(Check);
@@ -94,6 +112,8 @@ static partial class Program
             using var about = new AboutForm();
             Check(Walk(about).OfType<LinkLabel>().Any(link => link.Text == LanguageManager.T("Fan.UserGuide") &&
                 link.Text != "Fan.UserGuide"), "localized offline guide link " + lang);
+            Check(Walk(about).OfType<LinkLabel>().Any(link => link.Text == LanguageManager.T("Fan.OpenDataFolder") &&
+                link.Text != "Fan.OpenDataFolder"), "localized open data folder link " + lang);
             string productVersion = typeof(AboutForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
             Check(productVersion.StartsWith("V", StringComparison.Ordinal) && Walk(about).Any(c => c.Text == $"FanTemp {productVersion}"), "localized About version");
             string T(string key) => LanguageManager.T("Fan." + key);
