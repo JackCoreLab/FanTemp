@@ -84,8 +84,7 @@ namespace FanTemp
         private string? _cachedUnitFormat;
         private bool _cachedHorizontal; 
         private (bool Ac, bool Charging) _cachedPowerState = (false, false); // [Fix] 缓存完整电源状态
-        private string _cachedNormalText = "";       // 完整文本 (值+单位)
-        private string _cachedHorizontalText = "";   // 完整横屏文本
+        private string _cachedText = "";
         
         // ★★★ [新增] 分离缓存 ★★★
         public string CachedValueText { get; private set; } = "";
@@ -129,7 +128,8 @@ namespace FanTemp
                  cfg = Settings.Load().MonitorItems.FirstOrDefault(x => x.Key == Key);
             }
             
-            string userFormat = isHorizontal ? cfg?.UnitTaskbar : cfg?.UnitPanel;
+            var context = isHorizontal ? MetricUtils.UnitContext.Taskbar : MetricUtils.UnitContext.Panel;
+            string? userFormat = isHorizontal ? cfg?.UnitTaskbar : cfg?.UnitPanel;
             HasCustomUnit = !string.IsNullOrEmpty(userFormat);
 
             // 3. Return TextValue (Plugin/Dashboard items)
@@ -137,8 +137,7 @@ namespace FanTemp
             {
                 // [Optimization] 统一使用 MetricUtils 处理单位逻辑
                 // 1. 获取默认单位 (自动处理：插件查InfoService，硬件查表)
-                var ctx = isHorizontal ? MetricUtils.UnitContext.Taskbar : MetricUtils.UnitContext.Panel;
-                string defUnit = MetricUtils.GetUnitStr(Key, null, ctx);
+                string defUnit = MetricUtils.GetUnitStr(Key, null, context);
 
                 // 2. 确定最终单位 (自动处理：用户设为Null时用默认，否则用自定义)
                 string finalUnit = MetricUtils.GetDisplayUnit(Key, defUnit, userFormat);
@@ -167,49 +166,22 @@ namespace FanTemp
             var currentPower = isBat ? MetricUtils.GetPowerStatus() : default;
             float totalGB = Key == "GPU.VRAM" ? Settings.DetectedGpuVramTotalGB :
                 Key == "MEM.Load" ? Settings.DetectedRamTotalGB : 0;
-            string? unitFormat = isHorizontal ? cfg?.UnitTaskbar : cfg?.UnitPanel;
-            if (reading != _cachedReading || totalGB != _cachedTotalGB || unitFormat != _cachedUnitFormat ||
+            if (reading != _cachedReading || totalGB != _cachedTotalGB || userFormat != _cachedUnitFormat ||
                 isHorizontal != _cachedHorizontal || (isBat && _cachedPowerState != currentPower))
             {
                 _cachedReading = reading;
                 _cachedTotalGB = totalGB;
-                _cachedUnitFormat = unitFormat;
+                _cachedUnitFormat = userFormat;
                 _cachedHorizontal = isHorizontal;
                 if (isBat) _cachedPowerState = currentPower;
-                string valNormal = MetricUtils.GetValueStr(Key, reading, dashboard: true);
-                string unitNormal = MetricUtils.GetUnitStr(Key, reading, MetricUtils.UnitContext.Panel);
-                string userFmtPanel = cfg?.UnitPanel;
-                
-                string finalUnitPanel = MetricUtils.GetDisplayUnit(Key, unitNormal, userFmtPanel);
-                string valTaskbar = valNormal;
-                if (Key is "CPU.Clock" or "GPU.Clock" && MetricUtils.IsClockUnit(userFmtPanel))
-                    valNormal = MetricUtils.FormatClock(reading, userFmtPanel!);
-                _cachedNormalText = valNormal + finalUnitPanel;
 
-                // === 2. 更新任务栏缓存 (Taskbar/Horizontal) ===
-                // 逻辑修正：任务栏模式下，必须使用 Taskbar 上下文 (例如不带 /s)
-                string userFmtTaskbar = cfg?.UnitTaskbar;
-                bool hasCustomTaskbar = !string.IsNullOrEmpty(userFmtTaskbar);
-                
-                string unitTaskbar = MetricUtils.GetUnitStr(Key, reading, MetricUtils.UnitContext.Taskbar);
-                if (Key is "CPU.Clock" or "GPU.Clock" && MetricUtils.IsClockUnit(userFmtTaskbar))
-                    valTaskbar = MetricUtils.FormatClock(reading, userFmtTaskbar!);
-                string finalUnitTaskbar = MetricUtils.GetDisplayUnit(Key, unitTaskbar, userFmtTaskbar);
-                _cachedHorizontalText = valTaskbar + finalUnitTaskbar;
-
-                // 更新公共属性以便调试 (显示当前请求模式的值)
-                if (isHorizontal)
-                {
-                    CachedValueText = valTaskbar;
-                    CachedUnitText = finalUnitTaskbar;
-                    HasCustomUnit = hasCustomTaskbar;
-                }
-                else
-                {
-                    CachedValueText = valNormal;
-                    CachedUnitText = finalUnitPanel;
-                    HasCustomUnit = !string.IsNullOrEmpty(userFmtPanel);
-                }
+                // 切换显示模式会使缓存失效，只格式化本次绘制所需的值和单位。
+                CachedValueText = Key is "CPU.Clock" or "GPU.Clock" && MetricUtils.IsClockUnit(userFormat)
+                    ? MetricUtils.FormatClock(reading, userFormat!)
+                    : MetricUtils.GetValueStr(Key, reading, dashboard: true);
+                string unit = MetricUtils.GetUnitStr(Key, reading, context);
+                CachedUnitText = MetricUtils.GetDisplayUnit(Key, unit, userFormat);
+                _cachedText = CachedValueText + CachedUnitText;
 
                 // Only calculate color if NOT a plugin item (already handled above)
                 if (!Key.StartsWith("DASH."))
@@ -218,7 +190,7 @@ namespace FanTemp
                 }
                 
             }
-            return isHorizontal ? _cachedHorizontalText : _cachedNormalText;
+            return _cachedText;
         }
 
         public MetricRenderStyle Style { get; set; } = MetricRenderStyle.StandardBar;

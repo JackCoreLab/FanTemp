@@ -22,14 +22,16 @@ namespace FanTemp.src.UI
         private Panel _pnlBottom = null!;
         private FanReview? _review;
         
-        // 缓存所有页面实例
-        private Dictionary<string, SettingsPageBase> _pages = new Dictionary<string, SettingsPageBase>();
+        // 保留已访问页面的编辑状态。后台刷新和应用设置不应创建未访问的页面。
+        private readonly Dictionary<string, Lazy<SettingsPageBase>> _pages = new();
+        internal SettingsPageBase? LoadedPage(string key) =>
+            _pages.TryGetValue(key, out var page) && page.IsValueCreated ? page.Value : null;
         private string _currentKey = "";
         internal bool ShowsFans => _currentKey == "Fans" && Visible && WindowState != FormWindowState.Minimized;
         internal bool ShowsSources => _currentKey == "System" && Visible && WindowState != FormWindowState.Minimized;
         internal void RefreshSources(FanReadings sample)
         {
-            if (_pages["System"] is SystemHardwarPage page)
+            if (LoadedPage("System") is SystemHardwarPage page)
             {
                 if (sample.Limits != null) HardwareCalibration.Accept(_draftCfg, sample.Limits);
                 page.RefreshSources(sample.Sources);
@@ -37,7 +39,7 @@ namespace FanTemp.src.UI
         }
         internal void RefreshFanSpeeds()
         {
-            if (_pages.GetValueOrDefault("Fans") is FanPage page) page.RefreshSpeeds();
+            if (LoadedPage("Fans") is FanPage page) page.RefreshSpeeds();
         }
 
         // 恢复 WS_EX_COMPOSITED 以防止闪烁，同时配合页面卸载机制解决卡顿
@@ -52,22 +54,31 @@ namespace FanTemp.src.UI
         }
 
         public SettingsForm(Settings cfg, UIController ui, MainForm mainForm)
-        { 
-            _cfg = cfg; 
-            _ui = ui; 
+            : this(cfg, ui, mainForm, null) { }
+
+        internal SettingsForm(Settings cfg, UIController ui, MainForm mainForm, string? initialPage)
+        {
+            _cfg = cfg;
+            _ui = ui;
             _mainForm = mainForm;
-            
-            // ★★★ Draft 机制核心：创建深拷贝 ★★★
-            _draftCfg = _cfg.DeepClone();
-            FormClosed += (_, _) =>
-            {
-                foreach (var page in _pages.Values) page.Dispose();
-            };
-            
-            InitializeComponent(); 
-            
-            // ★★★ 关键点 1：构造时就初始化所有页面 ★★★
-            InitPages(); 
+            _draftCfg = cfg.DeepClone();
+            FormClosed += (_, _) => DisposePages();
+            InitializeComponent();
+            InitPages(initialPage);
+        }
+
+        private void DisposePages()
+        {
+            // 切换页面会将旧控件从父容器移除，窗体本身无法代为释放。
+            foreach (var page in _pages.Values)
+                if (page.IsValueCreated) page.Value.Dispose();
+            _pages.Clear();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) DisposePages();
+            base.Dispose(disposing);
         }
 
         private void InitializeComponent()
@@ -100,7 +111,11 @@ namespace FanTemp.src.UI
 
             // 底部按钮
             var pnlBottom = _pnlBottom = new Panel { Dock = DockStyle.Bottom, Height = UIUtils.S(60), BackColor = UIColors.MainBg };
-            pnlBottom.Paint += (s, e) => e.Graphics.DrawLine(new Pen(UIColors.Border), 0, 0, Width, 0);
+            pnlBottom.Paint += (_, e) =>
+            {
+                using var pen = new Pen(UIColors.Border);
+                e.Graphics.DrawLine(pen, 0, 0, Width, 0);
+            };
 
             var flowBtns = new FlowLayoutPanel 
             { 
@@ -148,19 +163,15 @@ namespace FanTemp.src.UI
             _pnlContent.BringToFront();
         }
 
-        private void InitPages()
+        private void InitPages(string? initialPage)
         {
-            _pnlNavContainer.Controls.Clear();
-            _pages.Clear();
-            
-            // 注册所有页面
-            AddNav("MainPanel", "🖥️ " + LanguageManager.T("Menu.MainFormSettings"), new MainPanelPage());
-            AddNav("Taskbar", "➖ " + LanguageManager.T("Menu.TaskbarSettings"), new TaskbarPage());
-            AddNav("Monitor", "📊 " + LanguageManager.T("Menu.MonitorItemDisplay"), new MonitorPage());
-            AddNav("Threshold", "🔔 " + LanguageManager.T("Menu.Thresholds"), new ThresholdPage());
-            AddNav("System", "⚙️ " + LanguageManager.T("Menu.SystemHardwar"), new SystemHardwarPage());
-            AddNav("Fans", "🌡 " + LanguageManager.T("Fan.Title"), new FanPage());
-            AddNav("Plugins", "🧩 " + LanguageManager.T("Menu.Plugins"), new PluginPage());
+            AddNav<MainPanelPage>("MainPanel", "🖥️ " + LanguageManager.T("Menu.MainFormSettings"));
+            AddNav<TaskbarPage>("Taskbar", "➖ " + LanguageManager.T("Menu.TaskbarSettings"));
+            AddNav<MonitorPage>("Monitor", "📊 " + LanguageManager.T("Menu.MonitorItemDisplay"));
+            AddNav<ThresholdPage>("Threshold", "🔔 " + LanguageManager.T("Menu.Thresholds"));
+            AddNav<SystemHardwarPage>("System", "⚙️ " + LanguageManager.T("Menu.SystemHardwar"));
+            AddNav<FanPage>("Fans", "🌡 " + LanguageManager.T("Fan.Title"));
+            AddNav<PluginPage>("Plugins", "🧩 " + LanguageManager.T("Menu.Plugins"));
 
             // Reserve room for the longest translated title when selected (bold).
             var buttons = _pnlNavContainer.Controls.OfType<LiteNavBtn>().ToArray();
@@ -175,14 +186,17 @@ namespace FanTemp.src.UI
             if (!Visible)
                 Size = new Size(Math.Min(sidebarWidth + UIUtils.S(660), workArea.Width), Math.Min(UIUtils.S(680), workArea.Height));
             _pnlNavContainer.PerformLayout();
-            SwitchPage("MainPanel");
+            SwitchPage(initialPage != null && _pages.ContainsKey(initialPage) ? initialPage : "MainPanel");
         }
 
-        private void AddNav(string key, string text, SettingsPageBase page)
+        private void AddNav<T>(string key, string text) where T : SettingsPageBase, new()
         {
-            // ★★★ 关键点 2：将 Draft 传递给页面，而不是 Live Settings ★★★
-            page.SetContext(_draftCfg, _mainForm, _ui);
-            _pages[key] = page;
+            _pages.Add(key, new Lazy<SettingsPageBase>(() =>
+            {
+                var page = new T();
+                page.SetContext(_draftCfg, _mainForm, _ui);
+                return page;
+            }));
             var btn = new LiteNavBtn(text) { Tag = key };
             btn.Click += (s, e) => SwitchPage(key);
             _pnlNavContainer.Controls.Add(btn);
@@ -190,7 +204,7 @@ namespace FanTemp.src.UI
 
         public void SwitchPage(string key)
         {
-            if (_currentKey == key || _review != null) return;
+            if (_currentKey == key || _review != null || !_pages.TryGetValue(key, out var entry)) return;
             _currentKey = key;
 
             // 更新导航按钮状态
@@ -198,42 +212,24 @@ namespace FanTemp.src.UI
             foreach (Control c in _pnlNavContainer.Controls)
                 if (c is LiteNavBtn b) b.IsActive = ((string)b.Tag == key);
             _pnlNavContainer.ResumeLayout();
-            _pnlNavContainer.Refresh(); 
-            Application.DoEvents();
-
-            if (_pages.ContainsKey(key))
+            // 只刷新导航栏，不在切页中途处理排队的关闭或语言重建消息。
+            _pnlNavContainer.Refresh();
+            var targetPage = entry.Value;
+            _pnlContent.SuspendLayout();
+            try
             {
-                // ★★★ 核心修复开始 ★★★
-                
-                // 1. 挂起父容器布局：告诉系统“在我操作完之前，千万不要重绘”
-                _pnlContent.SuspendLayout(); 
-                
-                try 
-                {
-                    _pnlContent.Controls.Clear();
-                    var targetPage = _pages[key];
-                    
-                    // 2. 关键技：手动预设尺寸
-                    // 在 Dock 生效前，先强制把它设为和父容器一样大。
-                    // 这样即使 Layout 有微小延迟，肉眼看到的也是填满的状态。
-                    targetPage.Size = _pnlContent.ClientSize; 
-                    targetPage.Dock = DockStyle.Fill; // 双保险
-
-                    _pnlContent.Controls.Add(targetPage);
-                    targetPage.OnShow();
-                }
-                finally
-                {
-                    // 3. 恢复布局：此时控件大小已正确，系统一次性绘制最终画面
-                    _pnlContent.ResumeLayout(); 
-                }
-                // ★★★ 核心修复结束 ★★★
+                _pnlContent.Controls.Clear();
+                targetPage.Size = _pnlContent.ClientSize;
+                targetPage.Dock = DockStyle.Fill;
+                _pnlContent.Controls.Add(targetPage);
+                targetPage.OnShow();
             }
+            finally { _pnlContent.ResumeLayout(); }
         }
 
         internal void ShowFanReview(FanSnapshot snapshot, Action accept)
         {
-            var page = _pages[_currentKey];
+            var page = _pages[_currentKey].Value;
             var review = _review = new FanReview(_cfg.Fans, _draftCfg.Fans, snapshot);
             void Finish(bool confirmed)
             {
@@ -267,7 +263,7 @@ namespace FanTemp.src.UI
         private void ApplySettings(bool close, byte[]? reviewed = null)
         {
             if (_review != null) return;
-            if (_pages["System"] is SystemHardwarPage system && !system.CommitCalibration())
+            if (LoadedPage("System") is SystemHardwarPage system && !system.CommitCalibration())
             {
                 SwitchPage("System");
                 system.FocusInvalidCalibration();
@@ -290,17 +286,11 @@ namespace FanTemp.src.UI
             bool oldAutoStart = _cfg.AutoStart;
             string oldLanguage = _cfg.Language;
 
-            // 保存逻辑顺序优化
-            foreach (var kv in _pages) 
-            {
-                if (kv.Key != "Monitor") kv.Value.Save(); 
-            }
-            
-            if (_pages.ContainsKey("Monitor")) 
-            {
-                _pages["Monitor"].Save();
-            }
-            
+            // 先应用插件等改动，最后合并监控项，避免覆盖动态标签和排序。
+            foreach (var (key, page) in _pages)
+                if (key != "Monitor" && page.IsValueCreated) page.Value.Save();
+            LoadedPage("Monitor")?.Save();
+
             // ★★★ Draft 机制核心：提交事务 ★★★
             // 1. 全局校验 (防止全隐藏死锁)
             bool noInteractiveWindow = 
@@ -348,12 +338,11 @@ namespace FanTemp.src.UI
                     SuspendLayout();
                     try
                     {
-                        foreach (var page in _pages.Values) page.Dispose();
+                        DisposePages();
                         while (Controls.Count > 0) Controls[0].Dispose();
                         _currentKey = "";
                         InitializeComponent();
-                        InitPages();
-                        SwitchPage(key);
+                        InitPages(key);
                     }
                     finally { ResumeLayout(true); }
                 }));

@@ -12,18 +12,33 @@ internal sealed class NetworkRates
     [DllImport("iphlpapi.dll")]
     private static extern void FreeMibTable(nint table);
 
-    // netioapi.h, MIB_IF_TABLE2 / MIB_IF_ROW2 on Windows x64. Skip the two
-    // WCHAR[257] fields and both physical addresses without marshalling strings.
-    [StructLayout(LayoutKind.Explicit, Size = 1352)]
+    // netioapi.h, MIB_IF_TABLE2 / MIB_IF_ROW2 on Windows x64.
+    // PtrToStructure boxes a full 1,352-byte row even though we only use these fields.
     internal struct Row
     {
-        [FieldOffset(0)] internal ulong Luid;
-        [FieldOffset(12)] internal Guid Id;
-        [FieldOffset(1128)] internal uint Type;
-        [FieldOffset(1152)] internal byte Flags;
-        [FieldOffset(1156)] internal uint Status;
-        [FieldOffset(1208)] internal ulong Received;
-        [FieldOffset(1280)] internal ulong Sent;
+        internal const int NativeSize = 1352;
+        internal ulong Luid;
+        internal Guid Id;
+        internal uint Type;
+        internal byte Flags;
+        internal uint Status;
+        internal ulong Received;
+        internal ulong Sent;
+
+        internal static Row ReadNative(nint address)
+        {
+            Span<long> guid = stackalloc long[] { Marshal.ReadInt64(address, 12), Marshal.ReadInt64(address, 20) };
+            return new Row
+            {
+                Luid = unchecked((ulong)Marshal.ReadInt64(address, 0)),
+                Id = MemoryMarshal.Read<Guid>(MemoryMarshal.AsBytes(guid)),
+                Type = unchecked((uint)Marshal.ReadInt32(address, 1128)),
+                Flags = Marshal.ReadByte(address, 1152),
+                Status = unchecked((uint)Marshal.ReadInt32(address, 1156)),
+                Received = unchecked((ulong)Marshal.ReadInt64(address, 1208)),
+                Sent = unchecked((ulong)Marshal.ReadInt64(address, 1280))
+            };
+        }
 
         internal readonly bool Include(Guid? selected)
         {
@@ -57,8 +72,8 @@ internal sealed class NetworkRates
             int count = Marshal.ReadInt32(table);
             // The count is followed by padding to an eight-byte boundary.
             nint cursor = table + 8;
-            for (int i = 0; i < count; i++, cursor += Marshal.SizeOf<Row>())
-                Add(Marshal.PtrToStructure<Row>(cursor), selected);
+            for (int i = 0; i < count; i++, cursor += Row.NativeSize)
+                Add(Row.ReadNative(cursor), selected);
             return Complete(Stopwatch.GetTimestamp());
         }
         finally { FreeMibTable(table); }

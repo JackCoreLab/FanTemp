@@ -63,14 +63,14 @@ namespace FanTemp.src.Core.Actions
                 if (p.Name == "PluginInstances")
                 {
                     // 使用 JSON 序列化进行深拷贝，断开引用
-                    var json = System.Text.Json.JsonSerializer.Serialize(draft.PluginInstances);
+                    var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(draft.PluginInstances);
                     live.PluginInstances = System.Text.Json.JsonSerializer.Deserialize<List<PluginInstanceConfig>>(json) ?? new List<PluginInstanceConfig>();
                     continue;
                 }
                 if (p.Name == "Thresholds")
                 {
                     // 阈值是 Class 类型 (ThresholdsSet)，必须深拷贝
-                    var json = System.Text.Json.JsonSerializer.Serialize(draft.Thresholds);
+                    var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(draft.Thresholds);
                     live.Thresholds = System.Text.Json.JsonSerializer.Deserialize<ThresholdsSet>(json) ?? new ThresholdsSet();
                     continue;
                 }
@@ -98,39 +98,21 @@ namespace FanTemp.src.Core.Actions
 
             target.HorizontalFollowsTaskbar = horizontalFollowsTaskbar;
 
-            // ★★★ 1. 深拷贝 Draft 列表，断开引用 ★★★
-            // 防止修改 Draft 属性时直接影响 Live 对象
-            var json = System.Text.Json.JsonSerializer.Serialize(workingList);
-            var safeWorkingList = System.Text.Json.JsonSerializer.Deserialize<List<MonitorItemConfig>>(json) 
-                                  ?? new List<MonitorItemConfig>();
-
-            // ★★★ 2. 恢复运行时状态 (Dynamic Labels) ★★★
-            // 因为 JSON 序列化丢失了 [JsonIgnore] 的属性，需要从 Live 对象中恢复它们
+            // 用工作列表的顺序与编辑值，保留运行中最新的动态标签和新增监控项。
             var liveMap = target.MonitorItems.ToDictionary(x => x.Key);
-            foreach (var item in safeWorkingList)
+            var mergedList = new List<MonitorItemConfig>(target.MonitorItems.Count);
+            var included = new HashSet<string>(target.MonitorItems.Count);
+            foreach (var item in workingList)
             {
-                if (liveMap.TryGetValue(item.Key, out var liveItem))
-                {
-                    item.DynamicLabel = liveItem.DynamicLabel;
-                    item.DynamicTaskbarLabel = liveItem.DynamicTaskbarLabel;
-                }
+                if (!liveMap.TryGetValue(item.Key, out var liveItem)) continue;
+                var copy = item.Copy();
+                copy.DynamicLabel = liveItem.DynamicLabel;
+                copy.DynamicTaskbarLabel = liveItem.DynamicTaskbarLabel;
+                mergedList.Add(copy);
+                included.Add(item.Key);
             }
-
-            // 合并逻辑
-            var activeKeys = new HashSet<string>(target.MonitorItems.Select(x => x.Key));
-            
-            // 3. 获取配置中存在的项 (保留 UI 排序/更改)
-            var mergedList = safeWorkingList.Where(x => activeKeys.Contains(x.Key)).ToList();
-
-            // 4. 添加配置中出现但工作列表中缺失的新项 
-            var workingKeys = new HashSet<string>(safeWorkingList.Select(x => x.Key));
-            var newItems = target.MonitorItems.Where(x => !workingKeys.Contains(x.Key)).ToList();
-            
-            if (newItems.Count > 0)
-            {
-                mergedList.AddRange(newItems);
-            }
-            
+            foreach (var item in target.MonitorItems)
+                if (!included.Contains(item.Key)) mergedList.Add(item);
             target.MonitorItems = mergedList;
         }
 
@@ -142,26 +124,7 @@ namespace FanTemp.src.Core.Actions
         {
             if (live?.MonitorItems == null || draft == null) return;
 
-            // 1. 通过序列化进行深拷贝，断开引用关联
-            // 注意：这会丢失 [JsonIgnore] 的动态属性
-            var json = System.Text.Json.JsonSerializer.Serialize(live.MonitorItems);
-            var newItems = System.Text.Json.JsonSerializer.Deserialize<List<MonitorItemConfig>>(json) 
-                           ?? new List<MonitorItemConfig>();
-
-            // 2. 恢复动态属性 (Runtime State)
-            // 因为 Draft 是给 UI 用的，必须包含当前的显示名称
-            var liveMap = live.MonitorItems.ToDictionary(x => x.Key);
-            
-            foreach (var item in newItems)
-            {
-                if (liveMap.TryGetValue(item.Key, out var liveItem))
-                {
-                    item.DynamicLabel = liveItem.DynamicLabel;
-                    item.DynamicTaskbarLabel = liveItem.DynamicTaskbarLabel;
-                }
-            }
-
-            draft.MonitorItems = newItems;
+            draft.MonitorItems = live.MonitorItems.ConvertAll(static item => item.Copy());
         }
         
         /// <summary>

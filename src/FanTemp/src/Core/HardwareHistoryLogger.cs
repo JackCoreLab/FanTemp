@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace FanTemp.src.Core
@@ -17,7 +18,13 @@ namespace FanTemp.src.Core
     public class HardwareHistoryPoint
     {
         public DateTime Time { get; set; }
-        public Dictionary<string, HardwareHistoryValue> Values { get; set; } = new Dictionary<string, HardwareHistoryValue>();
+        // The serializer supplies a dictionary for every populated point.
+        private Dictionary<string, HardwareHistoryValue>? _values;
+        public Dictionary<string, HardwareHistoryValue> Values
+        {
+            get => _values ??= new();
+            set => _values = value;
+        }
     }
 
     public class HardwareHistoryValue
@@ -48,6 +55,31 @@ namespace FanTemp.src.Core
         private static readonly HashSet<string> _supportedKeys = new HashSet<string>(
             TemperatureKeys.Concat(LoadKeys).Concat(FrequencyKeys).Concat(PowerKeys).Concat(FpsKeys),
             StringComparer.OrdinalIgnoreCase);
+
+        private static readonly JsonSerializerOptions _readOptions = new()
+        {
+            Converters = { new MetricNameConverter() }
+        };
+
+        // A week can repeat each metric name 10,080 times. Share only known,
+        // exact spellings. Never intern arbitrary keys from a history file.
+        private sealed class MetricNameConverter : JsonConverter<string>
+        {
+            private readonly (string Key, byte[] Utf8)[] _names =
+                _supportedKeys.Select(key => (key, Encoding.UTF8.GetBytes(key))).ToArray();
+
+            public override string ReadAsPropertyName(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            {
+                int length = reader.ValueSpan.Length;
+                bool encoded = reader.HasValueSequence || reader.ValueIsEscaped;
+                foreach (var (key, utf8) in _names)
+                    if ((encoded || length == utf8.Length) && reader.ValueTextEquals(utf8)) return key;
+                return reader.GetString()!;
+            }
+
+            public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => reader.GetString();
+            public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+        }
 
         private static DateTime _lastSampleTime = DateTime.MinValue;
         private static DateTime _currentMinute = DateTime.MinValue;
@@ -238,11 +270,11 @@ namespace FanTemp.src.Core
             if (first is 0xFF or 0xFE or 0x00)
             {
                 using var reader = new StreamReader(file, Encoding.UTF8, true, 1024, leaveOpen: true);
-                data = JsonSerializer.Deserialize<HardwareHistoryData>(reader.ReadToEnd());
+                data = JsonSerializer.Deserialize<HardwareHistoryData>(reader.ReadToEnd(), _readOptions);
             }
             else
             {
-                data = JsonSerializer.Deserialize<HardwareHistoryData>(file);
+                data = JsonSerializer.Deserialize<HardwareHistoryData>(file, _readOptions);
             }
 
             if (data == null) return null;
@@ -250,7 +282,8 @@ namespace FanTemp.src.Core
             foreach (var point in data.Points)
             {
                 if (point == null) return null;
-                point.Values ??= new Dictionary<string, HardwareHistoryValue>();
+                // Materialize missing or null dictionaries before sharing completed points.
+                _ = point.Values;
             }
             return data;
         }
@@ -269,7 +302,7 @@ namespace FanTemp.src.Core
         {
             if (_currentMinute == DateTime.MinValue || _currentBucket.Count == 0) return null;
 
-            var point = new HardwareHistoryPoint { Time = _currentMinute };
+            var point = new HardwareHistoryPoint { Time = _currentMinute, Values = new(_currentBucket.Count) };
             foreach (var kv in _currentBucket)
             {
                 if (kv.Value.Count <= 0) continue;
@@ -287,20 +320,22 @@ namespace FanTemp.src.Core
 
         private static HardwareHistoryPoint ClonePoint(HardwareHistoryPoint p)
         {
-            return new HardwareHistoryPoint
+            var copy = new HardwareHistoryPoint
             {
                 Time = p.Time,
-                Values = (p.Values ?? new Dictionary<string, HardwareHistoryValue>()).ToDictionary(
-                    kv => kv.Key,
-                    kv => new HardwareHistoryValue
-                    {
-                        Avg = kv.Value.Avg,
-                        Max = kv.Value.Max,
-                        Min = kv.Value.Min,
-                        Count = kv.Value.Count
-                    },
-                    StringComparer.OrdinalIgnoreCase)
+                Values = new(p.Values.Count, StringComparer.OrdinalIgnoreCase)
             };
+            foreach (var (key, value) in p.Values)
+            {
+                copy.Values.Add(key, new HardwareHistoryValue
+                {
+                    Avg = value.Avg,
+                    Max = value.Max,
+                    Min = value.Min,
+                    Count = value.Count
+                });
+            }
+            return copy;
         }
 
         private static void SaveAsync()

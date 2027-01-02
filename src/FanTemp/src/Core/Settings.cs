@@ -192,7 +192,7 @@ namespace FanTemp
 
         public Settings DeepClone()
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(this);
+            var json = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this);
             var copy = System.Text.Json.JsonSerializer.Deserialize<Settings>(json) ?? new Settings();
             copy.DetectedLimits = DetectedLimits;
             return copy;
@@ -201,6 +201,9 @@ namespace FanTemp
 
     public class MonitorItemConfig
     {
+        // 此类型只包含值类型和不可变字符串，副本可以安全复用名称、单位和缓存的键。
+        internal MonitorItemConfig Copy() => (MonitorItemConfig)MemberwiseClone();
+
         // ★★★ 核心优化：使用字符串驻留池解决内存浪费 ★★★
         private string _key = "";
 

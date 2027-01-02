@@ -216,7 +216,7 @@ namespace FanTemp.src.Core
                 
                 if (key == "MEM.Load" && totalGB > 0 && value.HasValue) return "GB";
                 return (totalGB > 0 && value.HasValue) 
-                    ? FormatDataSizeParts((value.Value / 100.0) * totalGB * 1073741824.0, -1).unit 
+                    ? ScaleDataSize((value.Value / 100.0) * totalGB * 1073741824.0).Unit
                     : "%";
             }
             
@@ -238,7 +238,7 @@ namespace FanTemp.src.Core
                     string u = ScaleRate(value ?? 0).Unit;
                     return context == UnitContext.Taskbar ? u : u + "/s";
                 }
-                return FormatDataSizeParts(value ?? 0).unit;
+                return ScaleDataSize(value ?? 0).Unit;
             }
             // ★★★ [2] 新增：如果是插件项，去 InfoService 查默认单位 ★★★
             if (key.StartsWith("DASH.", StringComparison.OrdinalIgnoreCase))
@@ -291,7 +291,7 @@ namespace FanTemp.src.Core
             };
         }
 
-        public static string GetDisplayUnit(string key, string calculatedUnit, string userFormat)
+        public static string GetDisplayUnit(string key, string calculatedUnit, string? userFormat)
         {
            if (string.IsNullOrEmpty(userFormat))
             {
@@ -302,30 +302,24 @@ namespace FanTemp.src.Core
             }
             return userFormat.Contains("{u}") ? userFormat.Replace("{u}", calculatedUnit) : userFormat;
         }
-        // [Refactor] 统一数据大小格式化逻辑
-        
-        /// <summary>
-        /// 将字节数转换为带单位的友好显示，返回数值字符串与单位字符串。
-        /// </summary>
-        public static (string val, string unit) FormatDataSizeParts(double bytes, int decimals = -1)
+
+        private static (double Value, string Unit) ScaleDataSize(double bytes)
         {
-            // [Optimization] Use cached array
-            // string[] sizes = { "KB", "MB", "GB", "TB", "PB" };
-
-            // 将字节转换为 KB 作为基准
             double len = bytes / 1024.0;
-
-            // 逐级放大单位，直到数值小于 1000 或到达最大单位
-            // [Optimize] 使用 1000 而不是 1024 作为阈值，避免出现 "1023 KB" 这种较长的字符串，提前转换为 "0.99 MB"
+            // 仍以 1000 为进位阈值，避免显示四位数；仅查询单位时无需格式化数值。
             int order = 0;
             while (len >= 1000 && order < _dataSizes.Length - 1)
             {
                 order++;
                 len /= 1024.0;
             }
+            return (len, _dataSizes[order]);
+        }
 
-            // 返回格式化后的数值与对应单位
-            return (FormatValueAdaptive(len, decimals), _dataSizes[order]);
+        public static (string val, string unit) FormatDataSizeParts(double bytes, int decimals = -1)
+        {
+            var (value, unit) = ScaleDataSize(bytes);
+            return (FormatValueAdaptive(value, decimals), unit);
         }
 
         public static string FormatDataSize(double bytes, string suffix = "", int decimals = -1)

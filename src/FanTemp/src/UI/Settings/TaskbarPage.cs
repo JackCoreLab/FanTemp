@@ -19,7 +19,7 @@ namespace FanTemp.src.UI.SettingsPage
         
         // 类型名称修正为 LiteComboBox
         private LiteComboBox _cbFont;
-        private Task<List<string>> _taskFonts;
+        private bool _fontsRequested;
 
         public TaskbarPage()
         {
@@ -29,16 +29,6 @@ namespace FanTemp.src.UI.SettingsPage
             _container = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20) }; 
             this.Controls.Add(_container);
 
-            // 1. 启动后台任务 (字体扫描)
-            _taskFonts = Task.Run(() => {
-                try {
-                    return FontFamily.Families.Select(f => f.Name).ToList();
-                } catch {
-                    return new List<string> { Settings.DEFAULT_TB_FONT };
-                }
-            });
-
-            // 2. 立即构建 UI (此时 Config 为 null，必须安全访问)
             InitializeUI();
         }
 
@@ -54,15 +44,23 @@ namespace FanTemp.src.UI.SettingsPage
             base.OnShow();
             if (Config == null) return;
             
-            // 3. 异步填充字体
-            PopulateFonts();
+            if (!_fontsRequested) PopulateFonts();
         }
 
         private async void PopulateFonts()
         {
-            if (_cbFont == null || _cbFont.Inner.Items.Count > 5) return; 
-
-            var fonts = await _taskFonts;
+            _fontsRequested = true;
+            var fonts = await Task.Run(static () =>
+            {
+                try
+                {
+                    var families = FontFamily.Families;
+                    try { return families.Select(family => family.Name).ToList(); }
+                    finally { foreach (var family in families) family.Dispose(); }
+                }
+                catch { return new List<string> { Settings.DEFAULT_TB_FONT }; }
+            });
+            if (Disposing || IsDisposed) return;
             
             // ★★★ 锁定布局 ★★★
             this.SuspendLayout();
@@ -72,13 +70,13 @@ namespace FanTemp.src.UI.SettingsPage
                 if (!fonts.Contains(current)) fonts.Insert(0, current);
 
                 _cbFont.Inner.BeginUpdate();
-                _cbFont.Inner.Items.Clear();
-                // 优化：使用 AddRange (如果你的 Inner 是标准 ComboBox)
-                _cbFont.Inner.Items.AddRange(fonts.ToArray());
-                
-                if (fonts.Contains(current)) _cbFont.Inner.SelectedItem = current;
-                else if (_cbFont.Inner.Items.Count > 0) _cbFont.Inner.SelectedIndex = 0;
-                _cbFont.Inner.EndUpdate();
+                try
+                {
+                    _cbFont.Inner.Items.Clear();
+                    _cbFont.Inner.Items.AddRange(fonts.ToArray());
+                    _cbFont.Inner.SelectedItem = current;
+                }
+                finally { _cbFont.Inner.EndUpdate(); }
             }
             finally
             {

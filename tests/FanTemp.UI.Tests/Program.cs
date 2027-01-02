@@ -94,8 +94,10 @@ static partial class Program
         CheckEmbeddedPlugins();
         CheckInjectedValues();
         StartupChecks.Run(Check);
+        HardwareHistoryMemoryChecks.Run(Check);
         FanSpeedChecks.Run(Check);
         CheckTrayIcon();
+        CheckSettingsLifetime();
         string[] langs = ["de", "en", "es", "fr", "ja", "ko", "ru", "zh-tw", "zh"];
         Check(LanguageManager.ResolveCode("zh-Hant-HK") == "zh-tw" && LanguageManager.ResolveCode("ZH_TW") == "zh-tw" &&
               LanguageManager.ResolveCode("zh-MO") == "zh-tw" && LanguageManager.ResolveCode("zh-SG") == "zh", "Chinese regions");

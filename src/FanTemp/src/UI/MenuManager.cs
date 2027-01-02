@@ -490,9 +490,8 @@ namespace FanTemp
                 try
                 {
                     // 打开设置窗口
-                    using (var f = new FanTemp.src.UI.SettingsForm(cfg, ui, form))
+                    using (var f = new FanTemp.src.UI.SettingsForm(cfg, ui, form, targetPage))
                     {
-                        if (!string.IsNullOrEmpty(targetPage)) f.SwitchPage(targetPage);
                         f.ShowDialog(form);
                     }
                 }

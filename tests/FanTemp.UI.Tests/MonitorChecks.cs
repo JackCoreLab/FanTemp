@@ -156,15 +156,35 @@ internal static class MonitorChecks
                 MetricUtils.GetUnitStr("DISK.Read", bytes, MetricUtils.UnitContext.Taskbar) == unit,
                 $"panel and taskbar rates agree at {bytes} bytes/s");
         }
+        var rate = new MetricItem { Key = "NET.Up", BoundConfig = new() { Key = "NET.Up" }, Value = 2048 };
+        check(rate.GetFormattedText(false) == "2KB/s" && rate.CachedUnitText == "KB/s" &&
+              rate.GetFormattedText(true) == "2KB" && rate.CachedUnitText == "KB" &&
+              rate.GetFormattedText(false) == "2KB/s", "switching views retains the requested rate suffix");
+        rate.BoundConfig.UnitPanel = "";
+        rate.BoundConfig.UnitTaskbar = "{u}/sec";
+        check(rate.GetFormattedText(false) == "2" && !rate.HasCustomUnit && rate.CachedUnitText == "" &&
+              rate.GetFormattedText(true) == "2KB/sec" && rate.HasCustomUnit && rate.CachedValueText == "2",
+              "hidden and custom units refresh without a new sample");
+        var dataSize = new MetricItem { Key = "DATA.DayUp", BoundConfig = new() { Key = "DATA.DayUp" }, Value = 999 * 1024 };
+        check(dataSize.GetFormattedText(false) == "999KB", "daily traffic below the size promotion boundary");
+        dataSize.Value = 1000 * 1024;
+        check(dataSize.GetFormattedText(false) == 0.98.ToString("0.00") + "MB" && dataSize.CachedUnitText == "MB",
+              "daily traffic promotes at 1000 KB and scales by 1024");
         var settings = Settings.Load();
         int mode = settings.MemoryDisplayMode;
         float total = Settings.DetectedRamTotalGB;
+        float gpuTotal = Settings.DetectedGpuVramTotalGB;
         try
         {
             Settings.DetectedRamTotalGB = 32;
             settings.MemoryDisplayMode = 1;
             check(MetricUtils.GetValueStr("MEM.Load", 25, dashboard: true) == 8d.ToString("F1") &&
                 MetricUtils.GetUnitStr("MEM.Load", 25, MetricUtils.UnitContext.Panel) == "GB", "GB precision");
+            Settings.DetectedGpuVramTotalGB = 8;
+            var vram = new MetricItem { Key = "GPU.VRAM", BoundConfig = new() { Key = "GPU.VRAM" }, Value = 6.25f };
+            check(vram.GetFormattedText(true) == "512MB", "VRAM capacity chooses the matching size unit");
+            Settings.DetectedGpuVramTotalGB = 16;
+            check(vram.GetFormattedText(true) == 1d.ToString("0.00") + "GB", "VRAM total invalidates cached size and unit");
             settings.MemoryDisplayMode = 0;
             check(MetricUtils.GetValueStr("MEM.Load", 25, dashboard: true) == "25" &&
                 MetricUtils.GetUnitStr("MEM.Load", 25, MetricUtils.UnitContext.Panel) == "%", "custom RAM percentage");
@@ -173,6 +193,7 @@ internal static class MonitorChecks
         {
             settings.MemoryDisplayMode = mode;
             Settings.DetectedRamTotalGB = total;
+            Settings.DetectedGpuVramTotalGB = gpuTotal;
         }
         check(cfg.RefreshMs == 1000 && UIController.NextRefresh(0, 100, cfg.RefreshMs) == 1100,
             "default cadence is independent of foreground window and visibility");

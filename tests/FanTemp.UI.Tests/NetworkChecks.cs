@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FanTemp.src.SystemServices;
 
 internal static class NetworkChecks
@@ -9,6 +10,7 @@ internal static class NetworkChecks
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         var vpn = Guid.NewGuid();
+        CheckNativeRow(check, first);
         check(NetworkManager.AdapterId($"/nic/%7B{first}%7D") == first &&
               NetworkManager.AdapterId($"/nic/{second:B}") == second &&
               NetworkManager.AdapterId("missing") == null, "manual LHM adapter identifiers");
@@ -59,5 +61,29 @@ internal static class NetworkChecks
         check(Tick(47) is { Upload: 20, Download: 10 }, "explicit virtual adapter excludes its physical carrier");
         Add(1, first, 1000, 1000, selected: vpn);
         check(Tick(48) == null, "no fallback to a different adapter on disconnect");
+    }
+
+    private static void CheckNativeRow(Action<bool, string> check, Guid id)
+    {
+        // A second x64 MIB_IF_ROW2 after the eight-byte table header and one empty row.
+        const int offset = 8 + 1352;
+        byte[] table = new byte[offset + 1352];
+        var row = table.AsSpan(offset);
+        BitConverter.TryWriteBytes(row, ulong.MaxValue - 1);
+        id.TryWriteBytes(row[12..]);
+        BitConverter.TryWriteBytes(row[1128..], 71u);
+        row[1152] = 1;
+        BitConverter.TryWriteBytes(row[1156..], 1u);
+        BitConverter.TryWriteBytes(row[1208..], 1UL << 63);
+        BitConverter.TryWriteBytes(row[1280..], ulong.MaxValue);
+        var pinned = GCHandle.Alloc(table, GCHandleType.Pinned);
+        try
+        {
+            var sample = NetworkRates.Row.ReadNative(pinned.AddrOfPinnedObject() + 8 + NetworkRates.Row.NativeSize);
+            check(sample.Luid == ulong.MaxValue - 1 && sample.Id == id && sample.Type == 71 && sample.Flags == 1 &&
+                  sample.Status == 1 && sample.Received == 1UL << 63 && sample.Sent == ulong.MaxValue &&
+                  sample.Include(id) && sample.Include(null), "x64 network table preserves GUID, flags and unsigned counters");
+        }
+        finally { pinned.Free(); }
     }
 }

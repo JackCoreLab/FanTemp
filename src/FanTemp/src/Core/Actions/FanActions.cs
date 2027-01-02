@@ -229,8 +229,7 @@ internal static class FanActions
                 current.Activate();
                 return;
             }
-            using var dialog = new SettingsForm(cfg, ui!, form);
-            dialog.SwitchPage("Fans");
+            using var dialog = new SettingsForm(cfg, ui!, form, "Fans");
             dialog.ShowDialog(form);
         });
         root.DropDownItems.Add(new ToolStripSeparator());

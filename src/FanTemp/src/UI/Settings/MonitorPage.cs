@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Text.Json;
 using System.Windows.Forms;
 using FanTemp.src.Core;
 using FanTemp.src.UI.Controls;
@@ -183,18 +182,7 @@ namespace FanTemp.src.UI.SettingsPage
             // 3. 数据变了（例如在插件页添加了新项），执行全量加载
             try
             {
-                var json = JsonSerializer.Serialize(Config.MonitorItems);
-                _workingList = JsonSerializer.Deserialize<List<MonitorItemConfig>>(json) ?? new List<MonitorItemConfig>();
-
-                var liveMap = Config.MonitorItems.ToDictionary(x => x.Key, x => x);
-                foreach (var item in _workingList)
-                {
-                    if (liveMap.TryGetValue(item.Key, out var liveItem))
-                    {
-                        item.DynamicLabel = liveItem.DynamicLabel;
-                        item.DynamicTaskbarLabel = liveItem.DynamicTaskbarLabel;
-                    }
-                }
+                _workingList = Config.MonitorItems.ConvertAll(static item => item.Copy());
             }
             catch
             {
@@ -516,8 +504,8 @@ namespace FanTemp.src.UI.SettingsPage
             
             SaveToWorkingList();
             
-            // Delegate logic to SettingsOperations
-            SettingsChanger.UpdateMonitorList(Config, _workingList, _chkLinkHorizontal.Checked);
+            // 两个页面都直接更新草稿。隐藏的复选框可能尚未显示或已经过时。
+            SettingsChanger.UpdateMonitorList(Config, _workingList, Config.HorizontalFollowsTaskbar);
         }
 
         private List<MonitorItemConfig> GetLCS(List<MonitorItemConfig> list1, List<MonitorItemConfig> list2)

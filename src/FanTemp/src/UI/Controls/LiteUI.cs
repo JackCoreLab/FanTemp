@@ -668,8 +668,64 @@ namespace FanTemp.src.UI.Controls
             }
         }
     }
-    public class LiteNavBtn : Button { private bool _isActive; [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-        public bool IsActive { get => _isActive; set { _isActive = value; Invalidate(); } } public LiteNavBtn(string text) { Text = "  " + text; Size = new Size(UIUtils.S(150), UIUtils.S(40)); FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; TextAlign = ContentAlignment.MiddleLeft; Font = new Font("Microsoft YaHei UI", 10F); Cursor = Cursors.Hand; Margin = UIUtils.S(new Padding(5, 2, 5, 2)); BackColor = UIColors.SidebarBg; ForeColor = UIColors.TextMain; } protected override void OnPaint(PaintEventArgs e) { Color bg = _isActive ? UIColors.NavSelected : (ClientRectangle.Contains(PointToClient(Cursor.Position)) ? UIColors.NavHover : UIColors.SidebarBg); using (var b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, ClientRectangle); if (_isActive) { using (var b = new SolidBrush(UIColors.Primary)) e.Graphics.FillRectangle(b, 0, UIUtils.S(8), UIUtils.S(3), Height - UIUtils.S(16)); Font = new Font(Font, FontStyle.Bold); } else { Font = new Font(Font, FontStyle.Regular); } TextRenderer.DrawText(e.Graphics, Text, Font, new Point(UIUtils.S(12), UIUtils.S(9)), UIColors.TextMain); } protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); } protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); } }
+    public class LiteNavBtn : Button
+    {
+        private bool _isActive;
+        private Font _ownedFont = new("Microsoft YaHei UI", 10F);
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsActive
+        {
+            get => _isActive;
+            set
+            {
+                if (_isActive == value) return;
+                _isActive = value;
+                var previous = _ownedFont;
+                Font = _ownedFont = new Font(Font, value ? FontStyle.Bold : FontStyle.Regular);
+                previous.Dispose();
+                Invalidate();
+            }
+        }
+
+        public LiteNavBtn(string text)
+        {
+            Text = "  " + text;
+            Size = new Size(UIUtils.S(150), UIUtils.S(40));
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            TextAlign = ContentAlignment.MiddleLeft;
+            Font = _ownedFont;
+            Cursor = Cursors.Hand;
+            Margin = UIUtils.S(new Padding(5, 2, 5, 2));
+            BackColor = UIColors.SidebarBg;
+            ForeColor = UIColors.TextMain;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color bg = _isActive ? UIColors.NavSelected :
+                ClientRectangle.Contains(PointToClient(Cursor.Position)) ? UIColors.NavHover : UIColors.SidebarBg;
+            using var brush = new SolidBrush(bg);
+            e.Graphics.FillRectangle(brush, ClientRectangle);
+            if (_isActive)
+            {
+                brush.Color = UIColors.Primary;
+                e.Graphics.FillRectangle(brush, 0, UIUtils.S(8), UIUtils.S(3), Height - UIUtils.S(16));
+            }
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Point(UIUtils.S(12), UIUtils.S(9)), UIColors.TextMain);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) _ownedFont.Dispose();
+        }
+    }
+
     public class LiteSortBtn : Button { public LiteSortBtn(string txt) { Text = txt; Size = new Size(UIUtils.S(24), UIUtils.S(24)); FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; BackColor = Color.FromArgb(245, 245, 245); ForeColor = Color.DimGray; Cursor = Cursors.Hand; Font = new Font("Microsoft YaHei UI", 7F, FontStyle.Bold); Margin = new Padding(0); } }
     
     // ★★★ New: Header Button (Variable Width) ★★★

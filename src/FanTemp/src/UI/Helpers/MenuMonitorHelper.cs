@@ -25,9 +25,8 @@ namespace FanTemp.src.UI.Helpers
             {
                 try
                 {
-                    using (var f = new FanTemp.src.UI.SettingsForm(cfg, ui, form))
+                    using (var f = new FanTemp.src.UI.SettingsForm(cfg, ui, form, "Plugins"))
                     {
-                        f.SwitchPage("Plugins"); 
                         f.ShowDialog(form);
                     }
                 }
