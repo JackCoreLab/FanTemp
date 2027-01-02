@@ -270,7 +270,7 @@ namespace FanTemp.src.UI.Helpers
                         // 只有当最长项超过 14 个字时，才进行 GDI+ 测量
                         if (txt.Length > 14)
                         {
-                            int w = TextRenderer.MeasureText(txt, font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                            int w = TextRenderer.MeasureText(txt, font).Width;
                             if (w > maxPixelW) maxPixelW = w;
                             // Debug.Write($"[DASH] Text: {txt}, Length: {txt.Length} w={w} \n");
                         }

@@ -1,11 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <LangVersion>12.0</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <PlatformTarget>x64</PlatformTarget>
-    <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>resources/assets/app.ico</ApplicationIcon>
@@ -16,15 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre686" />
-    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
-    <PackageReference Include="System.Resources.Extensions" Version="10.0.7" />
-    <Reference Include="System.Net.Http" />
-    <Reference Include="System.Security" />
-    <Reference Include="System.Management" />
-    <Reference Include="System.Numerics" />
-    <Reference Include="System.IO.Compression" />
-    <Reference Include="System.IO.Compression.FileSystem" />
+    <None Remove="App.config" />
     <ProjectReference Include="../FanTemp.FanControl/FanTemp.FanControl.csproj" />
     <InternalsVisibleTo Include="FanTemp.UI.Tests" />
     <EmbeddedResource Include="resources/assets/tray-*.ico" LogicalName="Tray.%(Filename)%(Extension)" />
@@ -36,18 +27,5 @@
                       LogicalName="FanTemp.docs.PresentMon.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md;../../PORTABLE.md"
                       LogicalName="FanTemp.docs.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="App.config" LogicalName="FanTemp.App.config" />
   </ItemGroup>
-  <!-- Resolve the runtime assemblies, including the Windows x64 hardware library,
-       before collecting resources. Never embed the package's reference assemblies. -->
-  <Target Name="EmbedRuntimeLibraries" BeforeTargets="PrepareResourceNames" DependsOnTargets="ResolveReferences">
-    <ItemGroup>
-      <EmbeddedResource Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'">
-        <LogicalName>FanTemp.lib.%(ReferenceCopyLocalPaths.DestinationSubDirectory)%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)</LogicalName>
-        <WithCulture>false</WithCulture>
-        <Culture></Culture>
-        <Type>Non-Resx</Type>
-      </EmbeddedResource>
-    </ItemGroup>
-  </Target>
 </Project>

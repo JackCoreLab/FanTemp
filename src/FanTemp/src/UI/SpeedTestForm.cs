@@ -326,11 +326,11 @@ namespace FanTemp
                     {
                         if (_currentPhase == SpeedTestPhase.Download)
                         {
-                            lblLocalSpeed.Text = $" ↓ {currentLocalDownload:F1}MB/s   ↑ 0.0MB/s";
+                            lblLocalSpeed.Text = $" ↓ {currentLocalDownload:0.0}MB/s   ↑ 0.0MB/s";
                         }
                         else if (_currentPhase == SpeedTestPhase.Upload)
                         {
-                            lblLocalSpeed.Text = $" ↓ {maxLocalDownload:F1}MB/s   ↑ {currentLocalUpload:F1}MB/s";
+                            lblLocalSpeed.Text = $" ↓ {maxLocalDownload:0.0}MB/s   ↑ {currentLocalUpload:0.0}MB/s";
                         }
                     }));
                 }
@@ -436,8 +436,8 @@ namespace FanTemp
             Invoke(new Action(() =>
             {
                 lblStatus.Text = "✅ Download Test Complete";
-                lblSpeed.Text = $"Internet: ↓ {lastDownload:F1} Mbps   ↑ 0.0 Mbps";
-                lblLocalSpeed.Text = $" ↓ {maxLocalDownload:F1}MB/s   ↑ 0.0MB/s";
+                lblSpeed.Text = $"Internet: ↓ {lastDownload:0.0} Mbps   ↑ 0.0 Mbps";
+                lblLocalSpeed.Text = $" ↓ {maxLocalDownload:0.0}MB/s   ↑ 0.0MB/s";
                 lblLocalSpeed.ForeColor = ThemeManager.ParseColor(_currentTheme.Color.TextPrimary);
             }));
 
@@ -448,7 +448,7 @@ namespace FanTemp
             Invoke(new Action(() =>
             {
                 lblStatus.Text = "▶ Upload Test Starting...";
-                lblSpeed.Text = $"Internet: ↓ {lastDownload:F1} Mbps   ↑ Connecting...";
+                lblSpeed.Text = $"Internet: ↓ {lastDownload:0.0} Mbps   ↑ Connecting...";
                 lblLocalSpeed.ForeColor = ThemeManager.ParseColor(_currentTheme.Color.ValueSafe);
             }));
 
@@ -460,7 +460,7 @@ namespace FanTemp
             Invoke(new Action(() =>
             {
                 lblStatus.Text = "✅ Upload Test Complete";
-                lblSpeed.Text = $"Internet: ↓ {lastDownload:F1} Mbps   ↑ {lastUpload:F1} Mbps";
+                lblSpeed.Text = $"Internet: ↓ {lastDownload:0.0} Mbps   ↑ {lastUpload:0.0} Mbps";
             }));
 
             // ----------------------------------------------------
@@ -472,11 +472,11 @@ namespace FanTemp
                 lblStatus.Text = "🎯 Speed Test Complete";
 
                 // 锁定 lblLocalSpeed 为最终峰值
-                lblLocalSpeed.Text = $" ↓ {maxLocalDownload:F1}MB/s   ↑ {maxLocalUpload:F1}MB/s";
+                lblLocalSpeed.Text = $" ↓ {maxLocalDownload:0.0}MB/s   ↑ {maxLocalUpload:0.0}MB/s";
                 lblLocalSpeed.ForeColor = ThemeManager.ParseColor(_currentTheme.Color.TextPrimary);
 
                 // 统一显示服务器和本地结果
-                lblSpeed.Text = $"Internet: ↓ {lastDownload:F1} Mbps   ↑ {lastUpload:F1} Mbps";
+                lblSpeed.Text = $"Internet: ↓ {lastDownload:0.0} Mbps   ↑ {lastUpload:0.0} Mbps";
 
                 bar.Value = FinalProgress;
 
@@ -519,7 +519,7 @@ namespace FanTemp
                     {
                         if (_isDisposed || IsDisposed) return; // 双重检查
                         // 1. 更新速度
-                        lblSpeed.Text = $"Internet: ↓ {speed:F1} Mbps   ↑ 0.0 Mbps";
+                        lblSpeed.Text = $"Internet: ↓ {speed:0.0} Mbps   ↑ 0.0 Mbps";
 
                         // 2. 更新进度条 (基于时间)
                         double timeRatio = (double)now / totalDurationMs;
@@ -570,7 +570,7 @@ namespace FanTemp
                     {
                         if (_isDisposed || IsDisposed) return; // 双重检查
                         // 1. 更新速度
-                        lblSpeed.Text = $"Internet: ↓ {lastDownload:F1} Mbps   ↑ {speed:F1} Mbps";
+                        lblSpeed.Text = $"Internet: ↓ {lastDownload:0.0} Mbps   ↑ {speed:0.0} Mbps";
 
                         // 2. 更新进度条 (基于时间)
                         double timeRatio = (double)now / totalDurationMs;

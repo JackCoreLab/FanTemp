@@ -8,7 +8,7 @@
 
 新配置默认关闭风扇控制。只看温度、转速或帧率时，保持关闭即可。需要调速时，请先读第 4、5 节。
 
-1. 在 Windows x64 上确认系统已安装 .NET Framework 4.8 或 4.8.1。将下载的 `FanTemp.exe` 放在可信的目录中，双击即可运行，无需解压。程序会请求管理员权限，不会自动安装运行环境或驱动。
+1. 在 Windows x64 上，将下载的 `FanTemp.exe` 放在可信的目录中，双击即可运行。单文件版已包含 .NET 10 桌面运行时，无需手动解压或另装运行时。程序会请求管理员权限，不会自动安装驱动。
 2. 语言、主题、插件模板和依赖库均已内置。「关于」页提供使用说明、许可和「打开数据目录」入口。同一 Windows 账户同时只能运行一个实例。移动或重命名 EXE 不会改变该账户的设置。
 3. 右击监控面板或托盘图标，选择「设置面板」。窗口可拖动边缘调整大小或最大化。首次启动跟随系统显示语言，无法匹配时使用英文。在右键菜单的「语言/Language」可离线切换九种语言，也可在「硬件与系统」选择语言后点「应用」。
 4. 在「监控项显示」分别设置「主界面」和「任务栏 / 横条模式」。CPU 和 GPU 的频率、功耗、电压、风扇转速以及实时帧率默认隐藏。如果任务栏列表缺少项目，先取消「仅看显示项」。勾选需要的项目，点「应用」。
@@ -78,7 +78,7 @@
 
 - **单条曲线**　「温控曲线 · 预览」可离线编辑并保存 `.preset`，不会调速。文件包含曲线和相关参数，不含设备绑定。载入预设时保留当前规则的温度源。
 - **四个模式**　「备份方案」将当前草稿导出为 `.tfc`，不包含允许接管风扇的本机确认信息。「载入方案」会替换草稿中的四个模式、采样间隔和温度源名称，并关闭草稿里的自动控制。正在运行的方案会继续执行，直到你应用更改或停止控制。
-- **数据目录**　选择「关于 → 打开数据目录」即可查看运行 FanTemp 的 Windows 账户下的 `%LOCALAPPDATA%\FanTemp`。如果启动时输入了另一个管理员账户的凭据，数据保存在该管理员账户下。设置文件 `settings.json`、硬件及流量历史、日志和显示配置 `Display.config` 都在此目录中。设置可能包含访问口令，请妥善保管。
+- **数据目录**　选择「关于 → 打开数据目录」即可查看运行 FanTemp 的 Windows 账户下的 `%LOCALAPPDATA%\FanTemp`。如果启动时输入了另一个管理员账户的凭据，数据保存在该管理员账户下。设置文件 `settings.json`、硬件及流量历史和日志 都在此目录中。设置可能包含访问口令，请妥善保管。
 - **设置恢复**　主配置无法读取时，程序会尝试 `settings.json.bak`，再失败则使用默认设置。这两种情况下自动控制都会关闭。
 - **自定义主题和插件**　保存修改或复制的主题时，程序会将 JSON 文件写入数据目录下的 `themes`。自定义插件模板放在 `plugins`，目录不存在时可自行创建。同名文件优先于内置版本。要恢复内置主题或模板，先退出程序，将对应的自定义文件移出文件夹，再重新启动。
 - **移动或改名**　同一台电脑上的同一运行账户会继续使用原有数据目录，无需复制设置。开机启动任务仍指向原路径。移动或改名之前，先停止风扇控制，关闭已启用的「开机启动」，再正常退出。从新路径运行后，按需重新开启「开机启动」。
@@ -103,7 +103,7 @@
 
 Fan control is off in a new configuration. Leave it off if you only want to monitor temperatures, fan speeds or FPS. Read sections 4 and 5 before adjusting fan speeds.
 
-1. On Windows x64, check that .NET Framework 4.8 or 4.8.1 is installed. Save `FanTemp.exe` in a trusted folder and double-click it. No extraction is needed. FanTemp requests administrator privileges and does not install the runtime or drivers automatically.
+1. On Windows x64, save `FanTemp.exe` in a trusted folder and double-click it. The single-file build includes the .NET 10 desktop runtime. No manual extraction or separate runtime installation is needed. FanTemp requests administrator privileges and does not install drivers automatically.
 2. The executable includes the required libraries, languages, themes and plugin templates. **About** provides the guide, licenses and **Open data folder**. Each Windows account can run one instance at a time. Moving or renaming the EXE preserves that account's settings.
 3. Right-click the panel or tray icon and choose **Settings**. You can resize or maximize the window. FanTemp starts in your Windows display language when supported, otherwise in English. Choose **Language** in the right-click menu to switch between nine offline languages, or select a language under **System** and click **Apply**.
 4. In **Monitor Items**, choose what to show separately for **Panel** and **Taskbar / Bar**. CPU and GPU clocks, power, voltages, fan speeds and FPS are hidden by default. If items are missing from the taskbar list, clear **Enabled Only**. Select the items you want and click **Apply**.
@@ -173,7 +173,7 @@ When you export a `.preset` curve or `.tfc` plan, the save dialog opens in **Doc
 
 - **One curve.** Use **Fan curve · Preview** to edit and save a `.preset` offline without adjusting any fans. It contains the curve and its parameters without device bindings. Loading a preset preserves the current rule's temperature source.
 - **All four profiles.** **Back up** exports the current draft to a `.tfc` file. The backup excludes permission to take control. **Load plan** replaces all four profiles, the sample interval and temperature source names in the draft and turns off automatic control there. A running plan continues until you apply changes or stop it.
-- **Data folder.** Choose **About → Open data folder** to view `%LOCALAPPDATA%\FanTemp` for the Windows account running FanTemp. If you entered another administrator's credentials at startup, the files belong to that account. This folder holds `settings.json`, hardware and traffic histories, logs and the display configuration file `Display.config`. Settings can contain access passwords. Keep them private.
+- **Data folder.** Choose **About → Open data folder** to view `%LOCALAPPDATA%\FanTemp` for the Windows account running FanTemp. If you entered another administrator's credentials at startup, the files belong to that account. This folder holds `settings.json`, hardware and traffic histories and logs. Settings can contain access passwords. Keep them private.
 - **Settings recovery.** If the settings file cannot be read, FanTemp tries `settings.json.bak`, then defaults. Automatic control stays off in either recovery case.
 - **Custom themes and plugins.** FanTemp saves edited or copied themes as JSON files in `themes` under the data folder. Place custom plugin templates in `plugins`, creating the folder if needed. A file with the same name takes priority over the built-in version. To restore a built-in theme or template, exit FanTemp, move the custom file out of its folder and restart the app.
 - **Moving or renaming the app.** The same Windows account on the same PC continues to use its existing data folder. No settings copy is needed. The startup task still points to the original path. Before moving or renaming the EXE, stop fan control, turn off **Auto Start** if enabled, and exit normally. Run the app from the new path and re-enable **Auto Start** if needed.

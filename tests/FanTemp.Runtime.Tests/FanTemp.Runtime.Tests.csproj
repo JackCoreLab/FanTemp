@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <LangVersion>12.0</LangVersion>
     <PlatformTarget>x64</PlatformTarget>
     <UseWindowsForms>true</UseWindowsForms>
@@ -11,8 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/FanTemp.FanControl/FanTemp.FanControl.csproj" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre686" />
-    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
-    <PackageReference Include="System.Reflection.DispatchProxy" Version="4.8.1" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntimeOutputs.cs" Link="FanRuntimeOutputs.cs" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/FanRuntime.cs" Link="FanRuntime.cs" />
     <Compile Include="../../src/FanTemp/src/System/HardwareServices/ProcessSnapshot.cs" Link="ProcessSnapshot.cs" />

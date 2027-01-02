@@ -486,7 +486,7 @@ namespace FanTemp
 
         private static string FormatValue(float value, string unit)
         {
-            string val = unit == "GHz" ? value.ToString("F2") : value >= 100 ? value.ToString("0") : value.ToString("0.#");
+            string val = unit == "GHz" ? value.ToString("0.00") : value >= 100 ? value.ToString("0") : value.ToString("0.#");
             return string.IsNullOrEmpty(unit) ? val : val + unit;
         }
 

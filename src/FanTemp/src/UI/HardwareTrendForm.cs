@@ -485,7 +485,7 @@ namespace FanTemp
         private string FormatMetric(float value, string unit)
         {
             string text = unit == "GHz"
-                ? value.ToString("F2")
+                ? value.ToString("0.00")
                 : value >= 100 ? value.ToString("0") : value.ToString("0.#");
 
             return unit == "FPS" ? $"{text} FPS" : text + unit;

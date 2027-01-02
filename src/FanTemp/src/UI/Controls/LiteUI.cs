@@ -294,7 +294,8 @@ namespace FanTemp.src.UI.Controls
         private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, string text);
 
         private string _placeholder = "";
-        public string PlaceholderText
+        [System.ComponentModel.DefaultValue("")]
+        public new string PlaceholderText
         {
             get => _placeholder;
             set
@@ -439,7 +440,7 @@ namespace FanTemp.src.UI.Controls
         }
         
         public int ValueInt => int.TryParse(Inner.Text, out int v) ? v : 0;
-        public double ValueDouble => double.TryParse(Inner.Text, out double v) ? v : 0.0;
+        public double ValueDouble => double.TryParse(Inner.Text, out double v) && double.IsFinite(v) ? v : 0.0;
     }
 
     public class LiteColorInput : Panel

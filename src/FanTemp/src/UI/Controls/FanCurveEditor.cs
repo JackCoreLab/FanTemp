@@ -75,7 +75,8 @@ internal sealed class FanCurveEditor : Control
 
     private Rectangle PlotArea()
     {
-        var label = TextRenderer.MeasureText("100°C", Font, Size.Empty, LabelFlags);
+        // The .NET Framework overload without a device context included glyph padding.
+        var label = TextRenderer.MeasureText("100°C", Font, Size.Empty, LabelFlags & ~TextFormatFlags.NoPadding);
         int margin = (int)Math.Ceiling(8 * ScaleRatio);
         return Rectangle.FromLTRB(label.Width + margin, Math.Max(margin + 1, label.Height / 2 + 2),
             Width - label.Width / 2 - margin, Height - label.Height - margin - 1);

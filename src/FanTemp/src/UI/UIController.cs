@@ -526,7 +526,7 @@ namespace FanTemp
                     
                     if ((DateTime.Now - _overheatStartTimes[key]).TotalSeconds >= 5)
                     {
-                        alertLines.Add($"{label} {alertTitle}: 🔥{val:F0}°C (≥{threshold}°C)");
+                        alertLines.Add($"{label} {alertTitle}: 🔥{val:0}°C (≥{threshold}°C)");
                     }
                 }
                 else

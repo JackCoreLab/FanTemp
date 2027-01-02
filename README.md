@@ -31,7 +31,7 @@ The dashboard and fan curves share temperature readings. When you create a curve
 
 ## Running FanTemp
 
-FanTemp requires Windows x64, .NET Framework 4.8 or 4.8.1, and administrator rights. If Windows already includes either version, no additional runtime is needed. The interface is available in nine languages, including English, Simplified Chinese and Traditional Chinese.
+FanTemp runs on Windows x64 with administrator rights. The single-file build includes the .NET 10 desktop runtime. The interface is available in nine languages, including English, Simplified Chinese and Traditional Chinese.
 
 **Run `FanTemp.exe` directly.** Languages, themes, plugin templates and libraries are built in. Each Windows account can run one instance at a time. FanTemp stores settings and history in `%LOCALAPPDATA%\FanTemp` for the account running it. Choose **About → Open data folder** to see the files. PresentMon is extracted there only when needed for FPS monitoring.
 

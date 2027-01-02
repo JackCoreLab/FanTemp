@@ -121,7 +121,7 @@ namespace FanTemp.src.Core
 
                      if (totalGB > 0)
                      {
-                         if (key == "MEM.Load") return (v / 100d * totalGB).ToString("F1");
+                         if (key == "MEM.Load") return (v / 100d * totalGB).ToString("0.0");
                          return FormatDataSizeParts((v / 100.0) * totalGB * 1073741824.0, -1).val;
                      }
                  }
@@ -154,9 +154,9 @@ namespace FanTemp.src.Core
             double kb = bytes / 1024;
             if (kb < 1023.5) return (Math.Max(1, kb), "KB", "0");
             double mb = kb / 1024;
-            if (Math.Round(mb, 1) < 1024) return (mb, "MB", "F1");
+            if (Math.Round(mb, 1) < 1024) return (mb, "MB", "0.0");
             double gb = mb / 1024;
-            return Math.Round(gb, 2) < 1024 ? (gb, "GB", "F2") : (gb / 1024, "TB", "F2");
+            return Math.Round(gb, 2) < 1024 ? (gb, "GB", "0.00") : (gb / 1024, "TB", "0.00");
         }
 
         // Dashboard frequencies share a scale. Keep raw hardware tree clocks in MHz.
@@ -168,7 +168,7 @@ namespace FanTemp.src.Core
 
         internal static string FormatClock(float mhz, string unit) =>
             unit.Trim().Equals("GHz", StringComparison.OrdinalIgnoreCase)
-                ? (mhz / 1000d).ToString("F2") : mhz.ToString("0");
+                ? (mhz / 1000d).ToString("0.00") : mhz.ToString("0");
 
         private static string FormatValueAdaptive(double val, int decimals)
         {
@@ -442,6 +442,6 @@ namespace FanTemp.src.Core
         // =========================================================
         public static int ParseInt(string s) => int.TryParse(new string(s?.Where(c => char.IsDigit(c) || c == '-').ToArray()), out int v) ? v : 0;
         public static double ParseDouble(string s) => double.TryParse(new string(s?.Where(c => char.IsDigit(c) || c == '.' || c == '-').ToArray()), out double v) ? v : 0;
-        public static string ToStr(double v, string format = "F1") => v.ToString(format);
+        public static string ToStr(double v, string format = "0.0") => v.ToString(format);
     }
 }

@@ -2,11 +2,12 @@
 [CmdletBinding()]
 param(
     [switch]$NoRestore,
-    [switch]$BuildOnly
+    [switch]$BuildOnly,
+    [string]$DotNetPath = 'dotnet'
 )
 
 $ErrorActionPreference = 'Stop'
-$dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+$dotnet = (Get-Command $DotNetPath -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 $project = Join-Path $PSScriptRoot 'src/FanTemp/FanTemp.csproj'
 $props = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src/Directory.Build.props') -Raw)
 $version = $props.Project.PropertyGroup.Version
@@ -36,25 +37,44 @@ try {
     $env:DOTNET_CLI_HOME = Join-Path $PSScriptRoot '.tools/home'
     $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.tools/packages'
     $sdk = & $dotnet --version | Select-Object -Last 1
-    if ($LASTEXITCODE -ne 0 -or [int]($sdk.Split('.')[0]) -lt 8) { throw '需要 .NET SDK 8 或更高版本。' }
+    if ($LASTEXITCODE -ne 0 -or [int]($sdk.Split('.')[0]) -lt 10) { throw '需要 .NET SDK 10 或更高版本。' }
     # 保留先前构建的目录，避免覆盖正在运行的程序。
-    $outputBase = Join-Path $PSScriptRoot "dist/$name-Portable-win-x64"
+    $outputBase = Join-Path $PSScriptRoot "dist/$name-Portable-win-x64-net10"
     $output = $outputBase
     while (Test-Path -LiteralPath $output) {
         $output = $outputBase + '-' + (Get-Date -Format 'yyyyMMdd-HHmmssfff')
     }
     New-Item -ItemType Directory -Path $output | Out-Null
-    $options = @('build', $project, '-c', 'Release')
+    $artifacts = Join-Path $PSScriptRoot 'artifacts/net10-portable'
+    [void][IO.Directory]::CreateDirectory($artifacts)
+    $manifest = Join-Path $artifacts 'inputs.json'
+    $options = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
+                 '--artifacts-path', $artifacts, '-o', $output, '-p:PublishSingleFile=true',
+                 '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishTrimmed=false',
+                 '-getItem:FilesToBundle', "-getResultOutputFile:$manifest")
     if ($NoRestore) { $options += '--no-restore' }
     & $dotnet @options
-    if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败，退出码 $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败，退出码 $LASTEXITCODE" }
 
-    $build = Join-Path $PSScriptRoot 'src/FanTemp/bin/Release/net48'
     $exe = Join-Path $output 'FanTemp.exe'
-    [IO.File]::Copy((Join-Path $build 'FanTemp.exe'), $exe)
-    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or @(Get-ChildItem -LiteralPath $output -Force).Count -ne 1) {
+        throw '单文件构建产物不符'
+    }
+    # 单文件 EXE 是原生宿主。按 SDK 实际打包清单检查托管程序集和 Windows x64 运行库。
+    $bundle = @{}
+    foreach ($item in (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).Items.FilesToBundle) {
+        $bundle[$item.RelativePath] = $item.FullPath
+    }
+    foreach ($file in 'FanTemp.dll', 'FanTemp.FanControl.dll', 'System.Private.CoreLib.dll', 'System.Windows.Forms.dll',
+                      'System.Text.Json.dll', 'System.Resources.Extensions.dll', 'LibreHardwareMonitorLib.dll') {
+        if (!$bundle.ContainsKey($file)) { throw "单文件缺少 $file" }
+    }
+    $runtime = (Get-Content -LiteralPath $bundle['FanTemp.runtimeconfig.json'] -Raw | ConvertFrom-Json).runtimeOptions
+    if ($runtime.tfm -ne 'net10.0' -or 'Microsoft.WindowsDesktop.App' -notin $runtime.includedFrameworks.name) {
+        throw 'Windows Desktop .NET 10 运行库未随程序打包'
+    }
+    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($bundle['FanTemp.dll']))
     $app = Join-Path $PSScriptRoot 'src/FanTemp'
-    Test-FanTempResource $assembly 'FanTemp.App.config' (Join-Path $app 'App.config')
     foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'PORTABLE.md') {
         Test-FanTempResource $assembly "FanTemp.docs.$doc" (Join-Path $PSScriptRoot $doc)
     }
@@ -77,10 +97,9 @@ try {
             Test-FanTempResource $assembly "FanTemp.$group.$($file.Name)" $file.FullName
         }
     }
-    $lhm = Join-Path $env:NUGET_PACKAGES 'librehardwaremonitorlib/0.9.7-pre686/runtimes/win-x64/lib/net472/LibreHardwareMonitorLib.dll'
-    Test-FanTempResource $assembly 'FanTemp.lib.LibreHardwareMonitorLib.dll' $lhm
-    foreach ($library in 'FanTemp.FanControl', 'System.Text.Json', 'System.Resources.Extensions') {
-        Test-FanTempResource $assembly "FanTemp.lib.$library.dll" (Join-Path $build "$library.dll")
+    $lhm = Join-Path $env:NUGET_PACKAGES 'librehardwaremonitorlib/0.9.7-pre686/runtimes/win-x64/lib/net10.0/LibreHardwareMonitorLib.dll'
+    if ((Get-FileHash -LiteralPath $lhm).Hash -ne (Get-FileHash -LiteralPath $bundle['LibreHardwareMonitorLib.dll']).Hash) {
+        throw '硬件库与 Windows x64 .NET 10 运行库不符'
     }
 
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
@@ -104,7 +123,7 @@ $sourceZip = Join-Path $release "$name-Source.zip"
 
 # 源码包只收录构建与测试输入，避免夹带参考仓库、个人配置、SDK 或编译结果。
 $sourceEntries = @(
-    'FanTemp.sln', 'src/Directory.Build.props', 'src/FanTemp/App.config', 'build-portable.ps1', '.gitignore',
+    'FanTemp.sln', 'src/Directory.Build.props', 'build-portable.ps1', '.gitignore',
     'README.md', 'README.zh-CN.md', 'DEVELOPMENT.md', 'PORTABLE.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
     'docs/images/panel-zh.png', 'docs/images/fans-zh.png', 'docs/images/curve-zh.png',
     'docs/images/panel-en.png', 'docs/images/fans-en.png', 'docs/images/curve-en.png'

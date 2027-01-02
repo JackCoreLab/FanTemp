@@ -120,6 +120,7 @@ internal static class MonitorChecks
         gpuClock.Value = 1777.75f;
         check(gpuClock.GetFormattedText(true) == "1778MHZ", "MHz rounds to the nearest integer");
         check(MetricUtils.GetValueStr("CPU.Clock", 4549) == 4.55f.ToString("0.00") &&
+              MetricUtils.GetValueStr("CPU.Clock", 4125) == 4.13f.ToString("0.00") &&
               MetricUtils.GetValueStr("CPU.Clock", 4500) == 4.5f.ToString("0.00"), "CPU clock precision");
         var item = new MetricItem { Key = "GPU.Load", BoundConfig = new MonitorItemConfig { Key = "GPU.Load" } };
         check(MetricUtils.GetValueStr("GPU.Power", 0.375f, dashboard: true) == 0.375.ToString("0.000") &&
@@ -145,6 +146,7 @@ internal static class MonitorChecks
         }
         foreach (var (bytes, number, unit) in new (float, string, string)[] {
             (0, "0", "KB"), (300, "1", "KB"), (88000, "86", "KB"),
+            (1.25f * 1048576, 1.3.ToString("F1"), "MB"),
             (1023.6f * 1024, 1d.ToString("F1"), "MB"), (1.26f * 1048576, 1.3.ToString("F1"), "MB"),
             (2.5f * 1073741824, 2.5.ToString("F2"), "GB") })
         {

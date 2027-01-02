@@ -116,6 +116,8 @@ namespace FanTemp.src.UI.Helpers
 
                     foreach (var subDir in dir.GetDirectories())
                     {
+                        // The single-file host extracts native dependencies here, including delay-loaded DLLs.
+                        if (subDir.Name.Equals(".net", StringComparison.OrdinalIgnoreCase)) continue;
                         try
                         {
                             // 递归删除子文件夹，如果包含占用文件会失败，catch住即可
@@ -132,9 +134,9 @@ namespace FanTemp.src.UI.Helpers
 
                 // 格式化大小
                 string sizeStr;
-                if (freedBytes > 1024 * 1024 * 1024) sizeStr = $"{freedBytes / 1024.0 / 1024 / 1024:F2} GB";
-                else if (freedBytes > 1024 * 1024) sizeStr = $"{freedBytes / 1024.0 / 1024:F2} MB";
-                else sizeStr = $"{freedBytes / 1024.0:F2} KB";
+                if (freedBytes > 1024 * 1024 * 1024) sizeStr = $"{freedBytes / 1024.0 / 1024 / 1024:0.00} GB";
+                else if (freedBytes > 1024 * 1024) sizeStr = $"{freedBytes / 1024.0 / 1024:0.00} MB";
+                else sizeStr = $"{freedBytes / 1024.0:0.00} KB";
 
                 bool isZh = LanguageManager.CurrentLang == "zh";
                 string title = isZh ? "系统清理" : "System Cleanup";

@@ -19,6 +19,11 @@ internal static class PortablePaths
         if (string.IsNullOrWhiteSpace(localAppData) || !Path.IsPathRooted(localAppData))
             throw new DirectoryNotFoundException("LocalApplicationData is unavailable.");
         _dataDirectory = Path.Combine(localAppData, "FanTemp");
+        try { Directory.CreateDirectory(_dataDirectory); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
     }
 
     internal static void CommitFile(string temporary, string destination)

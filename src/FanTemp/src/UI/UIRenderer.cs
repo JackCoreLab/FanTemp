@@ -74,7 +74,11 @@ namespace FanTemp
                 _titleFan?.Dispose();
                 _titleFan = new Bitmap(image, size, size);
             }
+            // Keep the icon aligned to whole pixels when the panel uses anti-aliasing.
+            var offset = g.PixelOffsetMode;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
             g.DrawImageUnscaled(_titleFan, padding, padding + (height - size) / 2);
+            g.PixelOffsetMode = offset;
 
             TextRenderer.DrawText(g, title, t.FontTitle, titleRect,
                 ThemeManager.ParseColor(t.Color.TextTitle),

@@ -13,6 +13,15 @@ namespace FanTemp
         internal static Mutex OpenInstance(string accountSid, out bool first) =>
             new(false, @"Global\FanTemp_Instance_" + accountSid, out first);
 
+        internal static void ConfigureApplication()
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            // Use the same locale-dependent default font as .NET Framework WinForms.
+            Application.SetDefaultFont(SystemFonts.DefaultFont);
+            ToolStripManager.Renderer = new ClassicMenuRenderer();
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        }
+
         [STAThread]
         static void Main()
         {
@@ -21,7 +30,7 @@ namespace FanTemp
             if (!first) return;
 
             PortablePaths.Initialize(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-            BuiltInResources.ConfigureDisplay();
+            ConfigureApplication();
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += Application_ThreadException;
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;

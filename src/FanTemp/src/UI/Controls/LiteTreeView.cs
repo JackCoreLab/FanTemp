@@ -289,7 +289,7 @@ namespace FanTemp.src.UI.Controls
                 _ => ""
             };
 
-            if (string.IsNullOrEmpty(key)) return $"{v:F1}";
+            if (string.IsNullOrEmpty(key)) return $"{v:0.0}";
 
             // 3. 使用统一的格式化逻辑
             return MetricUtils.GetValueStr(key, v) + MetricUtils.GetUnitStr(key, v, MetricUtils.UnitContext.Panel);

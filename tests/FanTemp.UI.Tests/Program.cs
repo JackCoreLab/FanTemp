@@ -39,7 +39,7 @@ static partial class Program
             PortablePaths.Initialize(profile);
             Check(PortablePaths.DataDirectory == Path.Combine(profile, "FanTemp"), "data is scoped to the supplied local user profile");
             CheckSingleInstance();
-            BuiltInResources.ConfigureDisplay();
+            FanTemp.Program.ConfigureApplication();
             Run();
             return 0;
         }
@@ -64,13 +64,15 @@ static partial class Program
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        var displaySection = System.Configuration.ConfigurationManager.GetSection("System.Windows.Forms.ApplicationConfigurationSection");
-        Check(displaySection is System.Collections.Specialized.NameValueCollection options && options["DpiAwareness"] == "PerMonitorV2",
-              "WinForms reads the embedded per-monitor DPI setting");
+        Check(Application.HighDpiMode == HighDpiMode.PerMonitorV2, "WinForms uses per-monitor DPI awareness");
+        Check(Control.DefaultFont.FontFamily.Equals(SystemFonts.DefaultFont.FontFamily) &&
+              Control.DefaultFont.SizeInPoints == SystemFonts.DefaultFont.SizeInPoints, "legacy WinForms default font");
+        Check(System.Text.Encoding.GetEncoding("GBK").GetString([0xD6, 0xD0, 0xCE, 0xC4]) == "中文",
+              "GBK decoding for plugin responses");
         foreach (var file in new[] { "PORTABLE.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "PresentMon.LICENSE.txt", "PresentMon.THIRD_PARTY.txt" })
             Check(BuiltInResources.ReadText("docs", file).Length > 100, "offline document available: " + file);
         string dataDir = PortablePaths.DataDirectory;
-        Check(File.Exists(Path.Combine(dataDir, "Display.config")) &&
+        Check(Directory.Exists(dataDir) &&
               SettingsHelper.FilePath == Path.Combine(dataDir, "settings.json") &&
               PortablePaths.HardwareHistory == Path.Combine(dataDir, "HardwareHistory.json") &&
               PortablePaths.TrafficHistory == Path.Combine(dataDir, "TrafficHistory.json") &&

@@ -14,6 +14,30 @@ using FanTemp.src.SystemServices.InfoService;
 
 namespace FanTemp
 {
+    // .NET 10 changed the built-in check glyph. Keep the compact 16px mark from
+    // the original menus, leaving the background, scaling and accessibility to WinForms.
+    internal sealed class ClassicMenuRenderer : ToolStripProfessionalRenderer
+    {
+        private static readonly Bitmap CheckMark = CreateCheckMark();
+
+        private static Bitmap CreateCheckMark()
+        {
+            var mark = new Bitmap(16, 16);
+            using var g = Graphics.FromImage(mark);
+            using var pen = new Pen(Color.FromArgb(4, 2, 4));
+            for (int y = 0; y < 2; y++)
+                g.DrawLines(pen, new Point[] { new(5, 6 + y), new(7, 8 + y), new(11, 4 + y) });
+            return mark;
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            if (!SystemInformation.HighContrast && e.Item is ToolStripMenuItem { CheckState: CheckState.Checked })
+                e = new ToolStripItemImageRenderEventArgs(e.Graphics, e.Item, CheckMark, e.ImageRectangle);
+            base.OnRenderItemCheck(e);
+        }
+    }
+
     public static class MenuManager
     {
         internal static ToolStripMenuItem CreateLanguageMenu(string currentLanguage, Action<string> select)

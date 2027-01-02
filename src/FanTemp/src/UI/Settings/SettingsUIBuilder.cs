@@ -79,7 +79,7 @@ namespace FanTemp.src.UI.SettingsPage
 
             // Immediate binding
             input.Inner.TextChanged += (s, e) => {
-                if (double.TryParse(input.Inner.Text, out double val))
+                if (double.TryParse(input.Inner.Text, out double val) && float.IsFinite((float)val))
                     set(val);
             };
             page.RegisterRefresh(() => input.Inner.Text = get().ToString());

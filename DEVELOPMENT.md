@@ -1,6 +1,6 @@
 # FanTemp 开发与维护指南
 
-适用版本 **V1.2.0** · Windows x64 · C# / .NET Framework 4.8 / WinForms
+适用版本 **V1.2.0** · Windows x64 · C# / .NET 10 / WinForms
 
 FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇。新开发者可以先运行模拟测试，再沿一条设置从编辑、保存到应用的路径阅读代码。
 
@@ -10,7 +10,7 @@ FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇
 
 ## 1. 第一次接手项目
 
-在 Windows x64 上安装 .NET 8 SDK、.NET Framework 4.8 Developer Pack 和 PowerShell 7。构建可使用 .NET 8 SDK（已验证 8.0.423）或更高版本的 SDK。Developer Pack 提供目标框架 `net48` 的引用程序集。运行程序只需系统安装 .NET Framework 4.8 或 4.8.1。
+在 Windows x64 上使用 .NET 10 SDK 和 PowerShell 7。下列构建与测试使用 SDK 10.0.405。单文件版自带 .NET 10 桌面运行时。
 
 从源码包构建时，先将 `FanTemp-V1.2.0-Source.zip` 完整解压。源码目录应包含 `FanTemp.sln`、`src/`、`tests/`、文档和许可文件。源码包不附带 SDK 或 NuGet 缓存。
 
@@ -20,9 +20,9 @@ FanTemp 在桌面面板和任务栏展示硬件状态，在设置页管理风扇
 dotnet --version
 dotnet restore FanTemp.sln
 dotnet build FanTemp.sln -c Release --no-restore
-& .\tests\FanTemp.FanControl.Tests\bin\Release\net48\FanTemp.FanControl.Tests.exe
-& .\tests\FanTemp.Runtime.Tests\bin\Release\net48\FanTemp.Runtime.Tests.exe
-& .\tests\FanTemp.UI.Tests\bin\Release\net48\FanTemp.UI.Tests.exe
+& .\tests\FanTemp.FanControl.Tests\bin\Release\net10.0\FanTemp.FanControl.Tests.exe
+& .\tests\FanTemp.Runtime.Tests\bin\Release\net10.0-windows\FanTemp.Runtime.Tests.exe
+& .\tests\FanTemp.UI.Tests\bin\Release\net10.0-windows\FanTemp.UI.Tests.exe
 ```
 
 三个测试项目都是控制台程序。逐条执行命令，检查 `$LASTEXITCODE` 和测试输出。UI 测试需要支持 WinForms 的 Windows 环境。它在测试程序所在目录下的 `test-profile/Local/FanTemp/` 隔离运行数据，离屏截图写到测试程序所在目录。以上命令无需启动主程序或实际接管风扇。
@@ -37,7 +37,7 @@ dotnet build FanTemp.sln -c Release --no-restore
 
 ## 2. 从任务找到代码
 
-[主程序](src/FanTemp/FanTemp.csproj)、[风扇控制库](src/FanTemp.FanControl/FanTemp.FanControl.csproj) 和三个测试项目统一面向 `net48`。主程序引用 LibreHardwareMonitorLib 0.9.7-pre686 和风扇控制库。控制库只处理模型、计算和文件交换。硬件访问和 WinForms 界面都在主程序中。
+[主程序](src/FanTemp/FanTemp.csproj)、运行时测试和 UI 测试面向 `net10.0-windows`。[风扇控制库](src/FanTemp.FanControl/FanTemp.FanControl.csproj) 及其独立测试面向 `net10.0`。主程序引用 LibreHardwareMonitorLib 0.9.7-pre686 和风扇控制库。控制库只处理模型、计算和文件交换。硬件访问和 WinForms 界面都在主程序中。
 
 | 要改的功能 | 从这里开始 | 继续跟踪 |
 | --- | --- | --- |
@@ -92,13 +92,12 @@ dotnet build FanTemp.sln -c Release --no-restore
 
 ### 单文件程序与运行账户
 
-[打包脚本](build-portable.ps1) 生成 Windows x64 用户程序 `FanTemp.exe`。下载后可直接运行，无需解压，也可自行改名。系统需安装 .NET Framework 4.8 或 4.8.1。[主项目](src/FanTemp/FanTemp.csproj) 将依赖库、语言、主题、插件模板、PresentMon、[使用说明](PORTABLE.md) 和许可文件嵌入程序。[BuiltInResources.cs](src/FanTemp/src/Core/BuiltInResources.cs) 负责加载内嵌程序集和文本资源。用户可在[「关于」页](src/FanTemp/src/UI/AboutForm.cs)查看说明和许可，或点击「打开数据目录」。
+[打包脚本](build-portable.ps1) 使用 .NET 10 SDK 生成 Windows x64 自包含单文件 `FanTemp.exe`，保留完整 WinForms 和硬件库。程序可直接运行或改名。[主项目](src/FanTemp/FanTemp.csproj) 内嵌语言、主题、插件模板、PresentMon、[使用说明](PORTABLE.md) 和许可文件。[程序入口](src/FanTemp/src/System/Program.cs) 在创建窗体前设置 PerMonitorV2、系统默认字体和插件代码页。用户可在[「关于」页](src/FanTemp/src/UI/AboutForm.cs)查看说明和许可，或点击「打开数据目录」。
 
 [Program.cs](src/FanTemp/src/System/Program.cs) 按 Windows 运行账户限制为单实例，并将 `Environment.SpecialFolder.LocalApplicationData` 的实际路径传给 [PortablePaths.cs](src/FanTemp/src/Core/PortablePaths.cs)，后者追加 `FanTemp` 作为数据目录。使用另一管理员账户的凭据启动时，数据归该管理员账户所有。移动、重命名和更换 EXE 均沿用同一账户的数据。已有开机启动任务不会自动改指新路径。改名或移动前应关闭「开机启动」，从新路径运行后再按需启用。
 
 ```text
 %LOCALAPPDATA%\FanTemp\
-├── Display.config            WinForms 显示配置
 ├── settings.json
 ├── HardwareHistory.json
 ├── TrafficHistory.json
@@ -220,12 +219,12 @@ dotnet build FanTemp.sln -c Release --no-restore
 ./build-portable.ps1
 ```
 
-- 脚本从 PATH 查找 `dotnet`，要求 .NET 8 SDK 或更高版本，使用项目内的 `.tools/packages` 作为 NuGet 包缓存。首次执行时让脚本完成还原。只有在依赖已按该缓存路径还原后才使用 `-NoRestore`。
+- 脚本默认使用 PATH 中的 `dotnet`，也可通过 `-DotNetPath` 指定 SDK 10 的 `dotnet.exe`。包缓存位于 `.tools/packages`，打包中间文件位于 `artifacts/net10-portable`。首次打包需要还原 Windows x64 自包含运行库。只有同一打包目录已完成还原时才使用 `-NoRestore`。
 - `./build-portable.ps1 -BuildOnly` 在 `dist/` 的独立目录中生成 `FanTemp.exe`。使用脚本输出的实际路径。省略 `-BuildOnly` 才会在 `发布/` 中生成用户程序和源码 ZIP。
-- 验证独立 EXE 时，将脚本生成的 `FanTemp.exe` 复制到独立空目录，保留文件名。再从 `tests/FanTemp.UI.Tests/bin/Release/net48/` 复制 `FanTemp.UI.Tests.exe` 和测试专用的 `System.Reflection.DispatchProxy.dll`。只运行测试程序，检查没有外置应用依赖、配置文件和资源目录时的加载行为。
+- 脚本读取 SDK 的 `FilesToBundle` 清单，核对 .NET 10 桌面运行时、Windows x64 硬件库、内嵌资源、文件版本及单文件输出。UI 测试使用测试目录中的托管程序集。两项检查都不会启动正式程序或接管风扇。
 - 版本号由 `src/Directory.Build.props` 维护，采用 `主版本号.次版本号.修订号`。例如 `1.2.0` 对应关于页面 `V1.2.0`、Windows 文件版本和应用清单版本 `1.2.0.0`，发布时使用 Git 标签 `v1.2.0`。发版时同步说明文档中的版本号，在 GitHub Releases 发布更新说明和下载包。英文主页 `README.md` 和中文介绍 `README.zh-CN.md` 只保留通用项目介绍，不添加产品版本号、更新记录或下载入口。
 - `发布/` 中只保留用户程序 `FanTemp.exe` 和源码 `FanTemp-V1.2.0-Source.zip`。GitHub Releases 附件沿用这两个文件名。打包脚本不会上传 GitHub。
-- 升级依赖时检查运行所需的 DLL 是否已嵌入 EXE。源码 ZIP 由 `$sourceEntries` 收集构建、测试所需文件，包括 `FanTemp.sln`、`src/FanTemp/App.config`、内嵌资源、许可、说明文档和截图。增加新资源类型、项目或文档时，同步核对主项目的嵌入项和源码包清单。
+- 升级依赖时检查运行所需的 DLL 是否已嵌入 EXE。源码 ZIP 由 `$sourceEntries` 收集构建、测试所需文件，包括 `FanTemp.sln`、内嵌资源、许可、说明文档和截图。增加新资源类型、项目或文档时，同步核对主项目的嵌入项和源码包清单。
 
 ### 改动后的最小验证
 
